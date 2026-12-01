@@ -7,19 +7,21 @@ namespace MyBeast\Errors\Laravel\Console;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use MyBeast\Errors\Laravel\Errors;
+use MyBeast\Errors\Laravel\Transport\CatchUp;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
 
 /**
- * Every minute (registered on the scheduler): whatever a request or job could not send in its short try, the
- * performance samples (only ever sent from here, never from a request or a job), and once an hour a check-in.
+ * Every minute (registered on the scheduler, with --scheduled): whatever a request or job could not send in its
+ * short try, the performance samples, and once an hour a check-in. Run by the scheduler it also says so beside the
+ * spool, and the ends of requests then leave all of this to it (Transport\CatchUp).
  */
 final class FlushCommand extends Command
 {
-    protected $signature = 'mybeast:errors-flush';
+    protected $signature = 'mybeast:errors-flush {--scheduled : Run by the scheduler - the SDK sets it on its own schedule line}';
 
     protected $description = 'Send the captured errors that wait in the spool to My Beast Errors';
 
-    public function handle(Errors $errors): int
+    public function handle(Errors $errors, CatchUp $catchUp): int
     {
         if (! $errors->capturing()) {
             $this->line('My Beast errors is off (no URL or server secret): nothing to send.');
@@ -33,12 +35,19 @@ final class FlushCommand extends Command
             return self::SUCCESS;
         }
 
+        $scheduled = (bool) $this->option('scheduled');
+
+        if ($scheduled) {
+            $catchUp->scheduled();
+        }
+
         $this->info('Sent '.$errors->flush().' error event(s).');
 
-        // Once an hour: "this environment can reach Errors" - so silence is not mistaken for health.
+        // Once an hour: "this environment can reach Errors" - so silence is not mistaken for health. Only the
+        // scheduler's is a beat the service may expect again in an hour.
         if ($errors->checkInDue()) {
             try {
-                $errors->checkIn();
+                $errors->checkIn(by: $scheduled ? 'schedule' : 'command');
             } catch (TransportFailed $e) {
                 Log::warning('My Beast errors: could not check in - its errors may not be arriving either. php artisan mybeast:errors-test says why.', ['reason' => $e->getMessage()]);
             }

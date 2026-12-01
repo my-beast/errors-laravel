@@ -30,11 +30,13 @@ final class FlushTest extends TestCase
         $app['config']->set('mybeast-errors.url', 'https://rec.example.test/');
         $app['config']->set('mybeast-errors.secret', self::SECRET);
         $app['config']->set('mybeast-errors.spool_path', $this->spool);
+        // What the end of a request does beside sending its own errors has its own tests (CatchUpTest).
+        $app['config']->set('mybeast-errors.catch_up_seconds', 0);
     }
 
     protected function tearDown(): void
     {
-        array_map('unlink', [...(glob($this->spool.'/*.json') ?: []), ...array_filter([$this->spool.'/.drain.lock', $this->spool.'/.monthly-limit'], 'is_file')]);
+        array_map('unlink', [...(glob($this->spool.'/*.json') ?: []), ...array_filter([$this->spool.'/.drain.lock', $this->spool.'/.monthly-limit', $this->spool.'/.caught-up'], 'is_file')]);
         @rmdir($this->spool);
         parent::tearDown();
     }

@@ -2,7 +2,7 @@
     "$schema": "http://json-schema.org/draft-07/schema#",
     "$id": "mybeast-errors:schemas/v1/checkin.schema.json",
     "title": "Check-in, v1 (server SDKs)",
-    "description": "A host saying it can reach the service: POST /v1/checkins with this body, Authorization: Bearer <server secret>. Once an hour from the host's scheduler, and on `php artisan mybeast:errors-test` - so an environment with no errors can be told from one that cannot send. Answered 202 {\"heard\": true, \"project\": <slug>, \"environment\": <name>}.",
+    "description": "A host saying it can reach the service: POST /v1/checkins with this body, Authorization: Bearer <server secret>. Once an hour from the host's scheduler - or, where no scheduler runs the SDK's flush, from the end of a request, a job or a command - and on `php artisan mybeast:errors-test`: so an environment with no errors can be told from one that cannot send. Answered 202 {\"heard\": true, \"project\": <slug>, \"environment\": <name>}.",
     "type": "object",
     "required": ["environment", "sdk"],
     "additionalProperties": false,
@@ -12,6 +12,7 @@
         "sdk_version": { "type": ["string", "null"], "maxLength": 64 },
         "release": { "type": ["string", "null"], "maxLength": 64 },
         "runtime": { "type": ["string", "null"], "maxLength": 64, "description": "What runs it, in words: \"php 8.4 · laravel 13.38\"." },
-        "test": { "type": "boolean", "default": false, "description": "Sent by mybeast:errors-test, by a person: the overview says so." }
+        "test": { "type": "boolean", "default": false, "description": "Sent by mybeast:errors-test, by a person: the overview says so." },
+        "by": { "enum": ["schedule", "request", "job", "command"], "description": "What made it. `schedule`: the host's scheduler, a beat the service expects again within the hour - its silence is told. `request`, `job`, `command`: the end of something that ran, on a host with no scheduler - it speaks only when used, and its silence is no alarm. Left out by an SDK from before 0.2: read as `schedule` unless `test`." }
     }
 }

@@ -49,6 +49,8 @@ final class SendsTest extends TestCase
         $app['config']->set('mybeast-errors.secret', self::SECRET);
         $app['config']->set('mybeast-errors.spool_path', $this->spool);
         $app['config']->set('mybeast-errors.sends', self::$sends);
+        // The scheduler's part (Transport\CatchUp) is left to the scheduler: these tests count a report's own calls.
+        $app['config']->set('mybeast-errors.catch_up_seconds', 0);
         $this->recordInto($app, self::$record);
     }
 

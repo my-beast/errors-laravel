@@ -43,9 +43,11 @@ never breaks a page. In tests, set `MYBEAST_ERRORS_ENABLED=false` (phpunit.xml) 
 
 **Is it connected?** `php artisan mybeast:errors-test` prints what is set, checks in with the service at once and says
 whether Errors heard this app (its project and environment) or why not - a refused secret in so many words. No error is
-sent, so nobody is alerted. After that the scheduler's `mybeast:errors-flush` checks in once an hour
-(`POST /v1/checkins`, `schemas/v1/checkin.schema.json`), so the project's overview can tell an app with no errors from
-one that cannot reach it, and the project hears when an environment goes quiet.
+sent, so nobody is alerted. After that the app checks in once an hour (`POST /v1/checkins`,
+`schemas/v1/checkin.schema.json`), so the project's overview can tell an app with no errors from one that cannot
+reach it. Where Laravel's scheduler runs, the check-in is its beat, and the project hears when an environment goes
+quiet. A server with no scheduler checks in when a request ends: it is heard when it is used, and its silence is no
+alarm.
 
 ## Errors: nothing to write
 
@@ -68,9 +70,23 @@ table"), and under Octane each request starts with a clean trail. The service sc
 
 **Sending:**
 - An event goes to a spool file first, never the database (which may be what failed).
-- The spool is sent right after the response, after each queued job, and every minute by `mybeast:errors-flush`,
-  which the SDK puts on the scheduler.
-- While the service is away, events wait in the spool (at most 5 000 files).
+- The spool is sent right after the response and after each queued job - two batches of 50, each with a 3 second
+  limit, after the browser has its answer.
+- What that could not send (the service was away, a burst of more than 100) goes every minute with
+  `mybeast:errors-flush`, which the SDK puts on the scheduler.
+- **No scheduler? Nothing to set up.** Where the scheduler's flush has not run for three minutes - a server with
+  none, or an `api` container whose scheduler lives in another one with a disk of its own - the end of a later
+  request, job or command sends what waits, the performance samples and the hourly check-in instead: at most once in
+  15 seconds (`MYBEAST_ERRORS_CATCH_UP_SECONDS`; 0 leaves it all to the scheduler), and once a minute while the
+  service is away.
+- **A request that dies is reported too**: out of memory, out of time. Laravel reports such an error from PHP's
+  shutdown, with no terminating step after it, so the dying process sends what it captured as its last act. For a
+  request out of memory the SDK raises the memory limit by 16 MB at that moment
+  (`MYBEAST_ERRORS_OUT_OF_MEMORY_ROOM_MB`; 0: never) - without room there is no report, and often no line in
+  Laravel's own log either.
+- While the service is away, events wait in the spool (at most 5 000 files). In a container the spool is the
+  container's own disk: what waits there when the container is replaced goes with it, unless
+  `MYBEAST_ERRORS_SPOOL_PATH` names a volume.
 - Past the project's monthly limit (its package's), the service refuses the rest of the month's events and samples
   as `monthly-limit`. They are dropped, and the log says so once a month, and once when the service takes them again.
 
@@ -170,7 +186,8 @@ one:
 **It never slows a request:**
 - The measuring is a few counters per query.
 - A kept sample is written to its own spool after the response has gone out.
-- `mybeast:errors-flush` sends the spool every minute.
+- `mybeast:errors-flush` sends the spool every minute - or, on a server with no scheduler, the end of a request
+  does, after its response ("Sending", above).
 
 On a page with 26 queries, measuring added about 0.05 ms to the response at the default 10 % (0.15 ms with every
 request kept).

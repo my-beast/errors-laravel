@@ -47,6 +47,18 @@ return [
     // Where captured errors wait to be sent (files - never the database, which may be what failed).
     'spool_path' => env('MYBEAST_ERRORS_SPOOL_PATH', storage_path('app/private/mybeast-errors-spool')),
 
+    // A server with no scheduler (or whose scheduler runs on another disk: an `api` container beside a `worker` one)
+    // never runs the minutely mybeast:errors-flush. There the end of a request, a job or a command does its part -
+    // what waits in the spool, the performance samples, the hourly check-in - at most once in this many seconds,
+    // after the response has gone out, each call with a 3 second limit. Where the scheduler's flush ran in the last
+    // three minutes nothing of this happens. 0: never, the scheduler does it all.
+    'catch_up_seconds' => (int) env('MYBEAST_ERRORS_CATCH_UP_SECONDS', 15),
+
+    // A request that runs out of memory is reported from PHP's shutdown, where nothing is left to report it with.
+    // The memory limit is raised by this much at that moment, once (megabytes; 0: never - such a crash may then
+    // leave no report and no log line).
+    'out_of_memory_room_mb' => (int) env('MYBEAST_ERRORS_OUT_OF_MEMORY_ROOM_MB', 16),
+
     // Breadcrumbs kept per request or job, and lines of source around each in-app frame.
     'breadcrumbs' => 30,
     'context_lines' => 5,

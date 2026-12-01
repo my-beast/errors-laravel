@@ -57,6 +57,27 @@ final class Spool
         }
     }
 
+    /**
+     * A moment kept beside the events (`.<name>`, the file's own time): when the scheduler's flush last ran here,
+     * when the end of a request last caught up. $at may lie ahead: "not before then".
+     */
+    public function stamp(string $name, ?int $at = null): void
+    {
+        if (is_dir($this->directory) || @mkdir($this->directory, 0750, true) || is_dir($this->directory)) {
+            @touch($this->directory.'/.'.$name, $at ?? time());
+        }
+    }
+
+    public function stamped(string $name): ?int
+    {
+        $file = $this->directory.'/.'.$name;
+        // A worker lives long, and PHP remembers what it last read of a file.
+        clearstatcache(true, $file);
+        $at = is_file($file) ? @filemtime($file) : false;
+
+        return $at === false ? null : $at;
+    }
+
     public function count(): int
     {
         return is_dir($this->directory) ? count(glob($this->directory.'/*.json') ?: []) : 0;

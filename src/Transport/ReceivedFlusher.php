@@ -31,6 +31,12 @@ final readonly class ReceivedFlusher
         }
     }
 
+    /** How many received reports wait to be passed on. */
+    public function waiting(): int
+    {
+        return $this->client === null ? 0 : $this->spool->count();
+    }
+
     /** @return int how many reports went out */
     public function flush(int $timeout = 15, int $maxBatches = 20): int
     {

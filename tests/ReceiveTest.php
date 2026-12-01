@@ -64,6 +64,8 @@ final class ReceiveTest extends TestCase
             'signing_key' => self::SIGNING_KEY,
             'environment' => 'Staging',
             'spool_path' => $this->spool,
+            // The scheduler's part (Transport\CatchUp) is left to the scheduler: these tests count a report's own calls.
+            'catch_up_seconds' => 0,
             'record_channel' => $app['config']->get('mybeast-errors.record_channel'),
             'sends' => 'full',
             'receive' => ['enabled' => true, 'origins' => [self::SITE, 'https://www.example.com/'], 'spool_path' => $this->received],

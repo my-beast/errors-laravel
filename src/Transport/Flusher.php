@@ -10,8 +10,9 @@ use MyBeast\Errors\Laravel\Capture\SpoolSink;
 
 /**
  * Sends the spool to the service: right after a response went out (the request's terminating callbacks), after each
- * queued job, and every minute (mybeast:errors-flush) for whatever is left. A request's flush is short - it must never
- * hold a PHP worker for long; the minutely run takes its time.
+ * queued job, when a process ends on a fatal error, and every minute (mybeast:errors-flush) for whatever is left -
+ * or, where no scheduler runs that, from the end of a later request (CatchUp). A request's flush is short - it must
+ * never hold a PHP worker for long; the minutely run takes its time.
  */
 final readonly class Flusher
 {
@@ -23,13 +24,28 @@ final readonly class Flusher
 
     /**
      * After a response or a job: only when this process captured something, and not within a minute of a send that
-     * got no answer (Away) - the minutely run tries then.
+     * got no answer (Away) - the minutely run tries then, or where no scheduler runs it the end of a later request
+     * (CatchUp).
+     *
+     * @return bool false when nothing went: the service is away, or another process is sending
      */
-    public function flushIfPending(): void
+    public function flushIfPending(): bool
     {
-        if ($this->sink->pending() && ! Away::holds($this->spool)) {
-            $this->flush(timeout: 3, maxBatches: 2);
+        if (! $this->sink->pending()) {
+            return true;
         }
+
+        if (Away::holds($this->spool)) {
+            return false;
+        }
+
+        return $this->flush(timeout: 3, maxBatches: 2) > 0 || $this->waiting() === 0;
+    }
+
+    /** How many events wait in the spool. */
+    public function waiting(): int
+    {
+        return $this->client === null ? 0 : $this->spool->count();
     }
 
     /** @return int how many events went out */

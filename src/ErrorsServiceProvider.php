@@ -28,6 +28,7 @@ use Illuminate\Support\ServiceProvider;
 use MyBeast\Errors\Laravel\Capture\Breadcrumbs;
 use MyBeast\Errors\Laravel\Capture\ErrorReporter;
 use MyBeast\Errors\Laravel\Capture\EventSink;
+use MyBeast\Errors\Laravel\Capture\Headroom;
 use MyBeast\Errors\Laravel\Capture\IdentityResolver;
 use MyBeast\Errors\Laravel\Capture\Outbox;
 use MyBeast\Errors\Laravel\Capture\Scrubber;
@@ -45,21 +46,30 @@ use MyBeast\Errors\Laravel\Receive\Inbox;
 use MyBeast\Errors\Laravel\Receive\Receiving;
 use MyBeast\Errors\Laravel\Sending\Record;
 use MyBeast\Errors\Laravel\Sending\Sends;
+use MyBeast\Errors\Laravel\Transport\CatchUp;
 use MyBeast\Errors\Laravel\Transport\Flusher;
 use MyBeast\Errors\Laravel\Transport\ReceivedFlusher;
 use MyBeast\Errors\Laravel\Transport\ServiceClient;
 use MyBeast\Errors\Laravel\Transport\TransactionFlusher;
 use Throwable;
+use WeakReference;
 
 /**
  * Plugs My Beast errors in without the host writing code: every reported exception is captured (the exception handler's
  * reportable callbacks - Laravel's dontReport list still applies), breadcrumbs are collected, the spool is sent
- * after each response and job and every minute, and the webhook route answers when a webhook secret is set. With
- * performance on (MYBEAST_ERRORS_PERFORMANCE=true), requests and jobs are measured too. With receiving on
- * (MYBEAST_ERRORS_RECEIVE=true), the pages send their errors to a route of this app, and this server passes them on.
+ * after each response and job, when a process dies of a fatal error, and every minute - by the scheduler, or where
+ * none runs by the end of a later request (Transport\CatchUp) -, and the webhook route answers when a webhook secret
+ * is set. With performance on (MYBEAST_ERRORS_PERFORMANCE=true), requests and jobs are measured too. With receiving
+ * on (MYBEAST_ERRORS_RECEIVE=true), the pages send their errors to a route of this app, and this server passes them
+ * on.
  */
 final class ErrorsServiceProvider extends ServiceProvider
 {
+    /** The app a dying process sends for (one shutdown function a process, however many apps a test suite boots). */
+    private static ?WeakReference $current = null;
+
+    private static bool $watchingShutdown = false;
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/mybeast-errors.php', 'mybeast-errors');
@@ -114,6 +124,15 @@ final class ErrorsServiceProvider extends ServiceProvider
             $app->make(Spool::class),
         ));
 
+        $this->app->singleton(CatchUp::class, fn ($app): CatchUp => new CatchUp(
+            $app->make(Errors::class),
+            $app->make(Spool::class),
+            $app->make(Flusher::class),
+            $app->make(TransactionFlusher::class),
+            $app->make(ReceivedFlusher::class),
+            (int) ($config()['catch_up_seconds'] ?? 15),
+        ));
+
         // Performance samples wait in a spool of their own: errors never queue behind them.
         $performanceSpool = fn (): Spool => new Spool((string) ($config()['performance']['spool_path'] ?? storage_path('app/private/mybeast-errors-performance')));
         $this->app->singleton(Recorder::class, fn ($app): Recorder => new Recorder($performanceSpool(), $config(), $app->basePath()));
@@ -144,13 +163,19 @@ final class ErrorsServiceProvider extends ServiceProvider
         // check: in artisan, Collision wraps the handler and forwards reportable() to it.
         if (method_exists($handler, 'reportable')) {
             $handler->reportable(function (Throwable $e): void {
+                Headroom::for($e);
                 $this->app->make(Errors::class)->capture($e);
             });
         }
 
         if (! $this->app->make(Errors::class)->capturing()) {
+            Headroom::arm(0);
+
             return;
         }
+
+        // A request that runs out of memory gets room to be reported in (Capture\Headroom).
+        Headroom::arm(max(0, (int) config('mybeast-errors.out_of_memory_room_mb', 16)) * 1048576);
 
         $this->bootBreadcrumbs();
 
@@ -159,12 +184,14 @@ final class ErrorsServiceProvider extends ServiceProvider
             return;
         }
 
-        // Sent right after the response went out (PHP-FPM has already answered), and after each queued job.
-        $this->app->terminating(fn () => $this->flushQuietly());
-        Event::listen([JobProcessed::class, JobFailed::class], fn () => $this->flushQuietly());
+        // Sent right after the response went out (PHP-FPM has already answered), and after each queued job - and
+        // with it, where no scheduler runs the minutely flush, what that would have sent.
+        $this->app->terminating(fn () => $this->afterWork($this->ranARequest() ? 'request' : 'command'));
+        Event::listen([JobProcessed::class, JobFailed::class], fn () => $this->afterWork('job'));
+        $this->sendWhenTheProcessDies();
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
-            $schedule->command('mybeast:errors-flush')->everyMinute()->withoutOverlapping();
+            $schedule->command('mybeast:errors-flush --scheduled')->everyMinute()->withoutOverlapping();
         });
 
         if ($this->app->make(Errors::class)->measuring()) {
@@ -172,14 +199,59 @@ final class ErrorsServiceProvider extends ServiceProvider
         }
     }
 
-    private function flushQuietly(): void
+    /** A route matched, or this is no console at all (runningInConsole() alone is true for a test's requests too). */
+    private function ranARequest(): bool
     {
         try {
-            $this->app->make(Flusher::class)->flushIfPending();
-            $this->app->make(ReceivedFlusher::class)->flushIfPending();
+            return ! $this->app->runningInConsole() || ($this->app->bound('request') && $this->app->make('request')->route() !== null);
         } catch (Throwable) {
-            // The minutely flush will get it.
+            return false;
         }
+    }
+
+    /** @param  'request'|'job'|'command'  $by */
+    private function afterWork(string $by): void
+    {
+        try {
+            $catchUp = $this->app->make(CatchUp::class);
+            $went = $this->app->make(Flusher::class)->flushIfPending();
+            // The pages' errors this process received wait in a spool of their own, and are held back the same way.
+            $this->app->make(ReceivedFlusher::class)->flushIfPending();
+
+            if (! $went) {
+                // The service did not take this process's own: asking it again now would only hold the worker.
+                $catchUp->wait();
+            } elseif ($catchUp->due()) {
+                $catchUp->run($by);
+            }
+        } catch (Throwable) {
+            // The next flush will get it.
+        }
+    }
+
+    /**
+     * A request that dies of a fatal error (out of memory, out of time) never reaches its terminating step: Laravel
+     * reports the error from PHP's shutdown and the process ends. What it captured then would wait in the spool,
+     * so this process sends it as its last act - after Laravel's own shutdown step, which was registered first and
+     * has answered the browser by then.
+     */
+    private function sendWhenTheProcessDies(): void
+    {
+        self::$current = WeakReference::create($this->app);
+
+        if (self::$watchingShutdown) {
+            return;
+        }
+
+        self::$watchingShutdown = true;
+
+        register_shutdown_function(static function (): void {
+            try {
+                self::$current?->get()?->make(Flusher::class)->flushIfPending();
+            } catch (Throwable) {
+                // A later flush will get it.
+            }
+        });
     }
 
     /**

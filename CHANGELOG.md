@@ -2,7 +2,7 @@
 
 ## 0.2.0 - unreleased
 
-Nothing changes until one of the new lines is written.
+**What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.
 
 - `MYBEAST_ERRORS_SENDS` says what leaves the server: `full` (as before), `no_person` (what broke, without who it
   happened to and without the ids in its texts and its path) or `nothing` (no call to My Beast at all).
@@ -15,6 +15,21 @@ Nothing changes until one of the new lines is written.
   error held a PHP worker for three seconds.
 - `mybeast:errors-test` says what is sent, where the record is kept and whether receiving is on, and why not.
 - README: "Receive at your own address".
+
+**Sending.** This changes by itself with the update.
+
+- **A server with no scheduler sends everything.** Until now only the scheduler's `mybeast:errors-flush` sent what a
+  request could not (the service away, a burst past 100 events), the performance samples and the hourly check-in.
+  With no scheduler - or one in another container - errors waited for the next request that had an error of its
+  own, performance was never sent, and Errors called the environment quiet three hours after each error. The end
+  of a request, a job or a command now does that part, at most once in 15 seconds and after the response
+  (`catch_up_seconds`). Where the scheduler runs the flush, nothing changes.
+- **A request that dies of a fatal error is reported and sent**: out of memory, out of time. For one out of memory
+  the memory limit is raised by 16 MB as it ends (`out_of_memory_room_mb`), by a step Composer's autoloader
+  registers before Laravel's own - `composer dump-autoload` runs with the update, as always.
+- A check-in says what made it (`by`: `schedule`, `request`, `job`, `command`), and the scheduler runs
+  `mybeast:errors-flush --scheduled`. Errors expects an hourly check-in only from an environment whose scheduler
+  sends one.
 
 ## 0.1.1 - 2026-11-01
 

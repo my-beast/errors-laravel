@@ -26,7 +26,8 @@
         "laravel/pint": "^1.18"
     },
     "autoload": {
-        "psr-4": { "MyBeast\\Errors\\Laravel\\": "src/" }
+        "psr-4": { "MyBeast\\Errors\\Laravel\\": "src/" },
+        "files": ["src/boot.php"]
     },
     "autoload-dev": {
         "psr-4": {

@@ -188,11 +188,14 @@ final class Errors
      * environment with no errors can be told from one that cannot send, and at once from mybeast:errors-test. Null
      * while the SDK is off (no URL or server secret); the service's own words when it refuses.
      *
+     * @param  'schedule'|'request'|'job'|'command'|null  $by  what made it: the scheduler's regular beat, whose
+     *                                                         silence is news, or the end of something that ran -
+     *                                                         a host with no scheduler speaks only when used
      * @return array<string, mixed>|null
      *
      * @throws TransportFailed
      */
-    public function checkIn(bool $test = false, int $timeout = 10): ?array
+    public function checkIn(bool $test = false, int $timeout = 10, ?string $by = null): ?array
     {
         $client = $this->client();
 
@@ -209,6 +212,7 @@ final class Errors
             'release' => Capture\Release::current($this->config['release'] ?? null, $this->app->basePath()),
             'runtime' => mb_substr('php '.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' · laravel '.$laravel, 0, 64),
             'test' => $test ?: null,
+            'by' => in_array($by, ['schedule', 'request', 'job', 'command'], true) ? $by : null,
         ], fn (mixed $value): bool => $value !== null), $timeout);
     }
 

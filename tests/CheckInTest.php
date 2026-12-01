@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyBeast\Errors\Laravel\Tests;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use MyBeast\Errors\Laravel\ErrorsServiceProvider;
@@ -69,10 +70,30 @@ final class CheckInTest extends TestCase
     {
         Http::fake(['rec.example.test/v1/checkins' => Http::response(['heard' => true], 202)]);
 
-        $this->artisan('mybeast:errors-flush')->assertSuccessful();
-        $this->artisan('mybeast:errors-flush')->assertSuccessful();
+        $this->artisan('mybeast:errors-flush --scheduled')->assertSuccessful();
+        $this->artisan('mybeast:errors-flush --scheduled')->assertSuccessful();
 
         Http::assertSentCount(1);
-        $this->assertArrayNotHasKey('test', Http::recorded()[0][0]->data(), 'the scheduler\'s is no test');
+        $body = Http::recorded()[0][0]->data();
+        $this->assertArrayNotHasKey('test', $body, 'the scheduler\'s is no test');
+        $this->assertSame('schedule', $body['by'], 'a beat the service may expect again in an hour');
+        $this->assertSame([], Fixtures::violations($body, 'checkin.schema.json'));
+    }
+
+    public function test_the_scheduler_runs_the_flush_as_its_own(): void
+    {
+        $lines = collect($this->app->make(Schedule::class)->events())->map(fn ($event): string => (string) $event->command);
+
+        $this->assertTrue($lines->contains(fn (string $line): bool => str_ends_with($line, 'mybeast:errors-flush --scheduled')), $lines->implode(' | '));
+    }
+
+    public function test_a_flush_run_by_hand_is_not_the_scheduler_s_beat(): void
+    {
+        Http::fake(['rec.example.test/v1/checkins' => Http::response(['heard' => true], 202)]);
+
+        $this->artisan('mybeast:errors-flush')->assertSuccessful();
+
+        $this->assertSame('command', Http::recorded()[0][0]->data()['by']);
+        $this->assertFileDoesNotExist($this->spool.'/.scheduled');
     }
 }
