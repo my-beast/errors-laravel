@@ -118,6 +118,10 @@ MYBEAST_ERRORS_RECEIVE_ORIGINS=https://app.example.com,https://www.example.com
 
 A word that is none of the three switches the SDK off and says so in the log: a typo must not send.
 
+`no_person` and `nothing` hold for a page only with receiving on (below). A page that sends straight to My Beast
+sends everything, so without receiving `clientConfig()` and `guestConfig()` answer null under them, and the pages
+send nothing.
+
 **The record** (`MYBEAST_ERRORS_RECORD_CHANNEL`) is a channel from your `config/logging.php`. Each report is one line,
 `mybeast.error`, with the whole report as its context, written before the report is stripped or sent. Name a channel
 that stays on your server or in your own cloud. Never one that ships its lines elsewhere: with `mybeast/logs-laravel`

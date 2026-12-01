@@ -372,8 +372,9 @@ final class Errors
 
     /**
      * Where a page sends its errors: this app's own receive route when receiving is on, else the service. Null when
-     * it may send nowhere - off, or receiving asked for and not on: a page must never fall back to the service then,
-     * past the very setting that was meant to hold its reports here.
+     * it may send nowhere: off; receiving asked for and not on - a page must never fall back to the service then,
+     * past the very setting that was meant to hold its reports here -; or a setting other than `full` without
+     * receiving: a page that sends straight to the service sends everything, whatever this server is told to hold.
      */
     private function pageUrl(): ?string
     {
@@ -383,7 +384,7 @@ final class Errors
             return $receiving->on() ? rtrim((string) $this->app['url']->to($receiving->path()), '/') : null;
         }
 
-        return $this->on() ? rtrim((string) $this->config['url'], '/') : null;
+        return $this->on() && $this->sends() === Sends::FULL ? rtrim((string) $this->config['url'], '/') : null;
     }
 
     /**

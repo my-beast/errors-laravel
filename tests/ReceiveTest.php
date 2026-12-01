@@ -261,6 +261,24 @@ final class ReceiveTest extends TestCase
         $this->assertStringContainsString('MYBEAST_ERRORS_PUBLIC_KEY', (string) Errors::receiving()->why());
     }
 
+    public function test_a_setting_that_holds_something_back_needs_receiving_or_the_pages_send_nothing(): void
+    {
+        // A page that sends straight to the service sends everything: without receiving, only `full` may.
+        foreach (['no_person', 'nothing', 'everything'] as $sends) {
+            $this->with(['sends' => $sends, 'receive' => ['enabled' => false]]);
+
+            $this->assertNull(Errors::guestConfig(), "Under {$sends} a guest's page would still send straight to the service.");
+            $this->assertNull(Errors::clientConfig(42), "Under {$sends} a person's page would still send straight to the service.");
+        }
+
+        $this->with(['sends' => 'full', 'receive' => ['enabled' => false]]);
+        $this->assertSame('https://rec.example.test', Errors::guestConfig()['url']);
+
+        // With receiving on they send here, and this server decides.
+        $this->with(['sends' => 'no_person']);
+        $this->assertSame('http://localhost/mybeast/errors', Errors::guestConfig()['url']);
+    }
+
     public function test_a_flood_from_one_address_is_held(): void
     {
         $this->with(['receive' => ['per_minute' => ['address' => 2, 'key' => 100]]]);
