@@ -76,9 +76,10 @@ table"), and under Octane each request starts with a clean trail. The service sc
   `mybeast:errors-flush`, which the SDK puts on the scheduler.
 - **No scheduler? Nothing to set up.** Where the scheduler's flush has not run for three minutes - a server with
   none, or an `api` container whose scheduler lives in another one with a disk of its own - the end of a later
-  request, job or command sends what waits, the performance samples and the hourly check-in instead: at most once in
-  15 seconds (`MYBEAST_ERRORS_CATCH_UP_SECONDS`; 0 leaves it all to the scheduler), and once a minute while the
-  service is away.
+  request, job or command sends what waits (the pages' errors this app received too, with receiving on), the
+  performance samples and the hourly check-in instead: at most once in 15 seconds
+  (`MYBEAST_ERRORS_CATCH_UP_SECONDS`; 0 leaves it all to the scheduler), and once a minute while the service is
+  away.
 - **A request that dies is reported too**: out of memory, out of time. Laravel reports such an error from PHP's
   shutdown, with no terminating step after it, so the dying process sends what it captured as its last act. For a
   request out of memory the SDK raises the memory limit by 16 MB at that moment
@@ -89,6 +90,12 @@ table"), and under Octane each request starts with a clean trail. The service sc
   `MYBEAST_ERRORS_SPOOL_PATH` names a volume.
 - Past the project's monthly limit (its package's), the service refuses the rest of the month's events and samples
   as `monthly-limit`. They are dropped, and the log says so once a month, and once when the service takes them again.
+
+**Scheduled tasks are watched by themselves.** Each run of a task on Laravel's scheduler - when it started, how long
+it took, how it ended - and the schedule itself (each task's command, its cron line and time zone) go to Errors with
+the scheduler's minutely flush. Errors then says so when a task did not run, failed or keeps being skipped: nothing
+to add to your schedule, no heartbeat to set up per task. No names of people, and nothing a task printed.
+`MYBEAST_ERRORS_TASKS=false` leaves the scheduler unwatched.
 
 **A Livewire page is named by its component.** Every Livewire page - a whole Filament panel - posts to one route,
 so by the route alone every error of a back office happened in "the same place". The SDK reads which component the
@@ -198,7 +205,8 @@ by hand names `https://<this app>/mybeast/errors` as `url`.
   they would arrive.
 
 **While My Beast can't be reached**, reports wait in their spools. After a send that got no answer, a request
-doesn't try again for a minute; the scheduler's `mybeast:errors-flush` still tries every minute. In a container,
+doesn't try again for a minute; the scheduler's `mybeast:errors-flush` still tries every minute, and where no
+scheduler runs it, the end of a later request does once that minute has passed. In a container,
 keep `storage/app/private` on a volume that outlives a release, or what waits is lost with the container.
 
 ## Performance: off until you turn it on

@@ -43,7 +43,9 @@ A host may receive its pages' errors at its own address, write them down there f
   events, the report is refused.
 - A report needs an `event_id`: the host gives it one when the page sent none. Sent again, it is a duplicate.
 - `person: "withheld"` says the host knows who it was and keeps that at home. Such a report names no subject and no
-  account (one that does is refused), and Errors' pages say people aren't counted for it.
+  account (one that does is refused), and Errors' pages say people aren't counted for it. A server's own event on
+  `/v1/errors` says the same with the tag `person: "withheld"` (`context.tags`), as mybeast/errors-laravel does
+  under `MYBEAST_ERRORS_SENDS=no_person` for an error that had a person.
 - The `origin` is kept as a tag and not checked against the project's list: the host checked it against its own.
 - Nothing is read from the request itself: no address, no `User-Agent`, no `Origin`.
 - It meets the project's filters as a page's own report does - an extension's code, a script a browser adds, a robot,

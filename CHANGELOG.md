@@ -33,6 +33,9 @@
 - A check-in says what made it (`by`: `schedule`, `request`, `job`, `command`), and the scheduler runs
   `mybeast:errors-flush --scheduled`. Errors expects an hourly check-in only from an environment whose scheduler
   sends one. A new release checks in at once, not within the hour.
+- **Scheduled tasks are watched by themselves**: each run of a task on Laravel's scheduler and the schedule itself
+  go to Errors, which says so when a task did not run, failed or keeps being skipped (`MYBEAST_ERRORS_TASKS=false`:
+  not watched).
 - **A Livewire request is named by its component and method** (`livewire admin.orders-table::delete`), in an
   error's transaction, its tags and in Performance. By its route, every error of a Filament back office was "the
   same place".
