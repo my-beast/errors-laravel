@@ -128,6 +128,18 @@ final class ErrorReporter
         return new StackTraceBuilder($this->app->basePath(), (int) ($this->config['context_lines'] ?? 5));
     }
 
+    /**
+     * A console run nobody named yet - it failed before its command started (a provider's boot), or it is a script of
+     * the host's own: the command's name alone, when the first word looks like one. Never what follows it - an
+     * argument is anything a person typed (`users:reset jane@example.com`, `--token=…`), and this goes in the event.
+     */
+    private static function consoleRun(): string
+    {
+        $command = $_SERVER['argv'][1] ?? null;
+
+        return is_string($command) && preg_match('/^[A-Za-z][A-Za-z0-9:_-]{0,79}$/', $command) === 1 ? 'artisan '.$command : 'artisan';
+    }
+
     private static function level(?string $level): ?string
     {
         return in_array($level, ['warning', 'error', 'fatal'], true) ? $level : null;
@@ -146,7 +158,7 @@ final class ErrorReporter
         $console = $this->app->runningInConsole() && $request?->route() === null;
         $http = $console ? null : $this->requestContext();
         $job = $this->breadcrumbs->context()['job'] ?? null;
-        $transaction = $this->breadcrumbs->transaction() ?? ($console ? 'artisan '.implode(' ', array_slice($_SERVER['argv'] ?? [], 1, 2)) : null);
+        $transaction = $this->breadcrumbs->transaction() ?? ($console ? self::consoleRun() : null);
         $recording = $console ? null : $request?->header('X-Recording-Id');
         $who = $this->identity->resolve();
         $release = Release::current($this->config['release'] ?? null, $this->app->basePath());

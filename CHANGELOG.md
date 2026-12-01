@@ -42,6 +42,10 @@
   the trail started again in the middle of the request.
 - **From the app's own code**: `Errors::tag()`, `tags()`, `context()`, `breadcrumb()`, `fingerprint()`,
   `Errors::message()`, and `Errors::capture($e, level:, tags:, fingerprint:)`.
+- **A console run is named by its command alone.** An error reported before the command started (a provider's
+  boot) was named by the first two words of the command line, so an argument - an e-mail, a token - could travel
+  in the event's `transaction`. Now `artisan users:reset-password`, or `artisan` for anything that is no command's
+  name.
 
 ## 0.1.1 - 2026-11-01
 

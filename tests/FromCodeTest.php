@@ -104,6 +104,29 @@ final class FromCodeTest extends TestCase
         $this->assertNull($fake->last()['fingerprint']);
     }
 
+    public function test_a_console_run_is_named_by_its_command_and_never_by_what_was_typed_after_it(): void
+    {
+        $fake = Errors::fake();
+        $argv = $_SERVER['argv'] ?? [];
+
+        try {
+            // It failed before its command started (a provider's boot): the command's name, not the person it names.
+            $_SERVER['argv'] = ['artisan', 'users:reset-password', 'jane@example.com', '--token=s3cret'];
+            Errors::capture(new RuntimeException('Boot failed'));
+            $this->assertSame('artisan users:reset-password', $fake->last()['transaction']);
+            $this->assertStringNotContainsString('jane@example.com', (string) json_encode($fake->last()));
+
+            // A script of the host's own, or an option first: nothing of it.
+            foreach ([['deploy.php', '/srv/app/releases/2026', 'jane@example.com'], ['artisan', '--env=production', 'migrate'], ['artisan']] as $words) {
+                $_SERVER['argv'] = $words;
+                Errors::capture(new RuntimeException('Boot failed'));
+                $this->assertSame('artisan', $fake->last()['transaction']);
+            }
+        } finally {
+            $_SERVER['argv'] = $argv;
+        }
+    }
+
     public function test_a_message_is_an_event_with_where_it_was_said(): void
     {
         $fake = Errors::fake();
