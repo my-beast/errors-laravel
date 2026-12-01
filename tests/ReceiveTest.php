@@ -15,6 +15,7 @@ use JsonSchema\Validator;
 use MyBeast\Errors\Laravel\Capture\Spool;
 use MyBeast\Errors\Laravel\ErrorsServiceProvider;
 use MyBeast\Errors\Laravel\Facades\Errors;
+use MyBeast\Errors\Laravel\Receive\BrowserReport;
 use MyBeast\Errors\Laravel\Tokens\ClientTokenClaims;
 use MyBeast\Errors\Laravel\Tokens\SigningKey;
 use MyBeast\Errors\Laravel\Tokens\TokenSigner;
@@ -140,6 +141,45 @@ final class ReceiveTest extends TestCase
         $this->assertCount(2, $kept);
     }
 
+    public function test_what_a_page_s_own_code_said_is_kept_and_passed_on(): void
+    {
+        $sent = $this->collect();
+
+        // A handled error as @mybeast/errors' captureException() sends it, and a captureMessage().
+        $handled = $this->report([
+            'kind' => 'manual',
+            'level' => 'warning',
+            'tags' => ['feed' => 'partners', 'seats' => 12, 'trial' => true],
+            'fingerprint' => ['feed', 'empty'],
+            'causes' => [['name' => 'Error', 'message' => 'Row 12 has no rent', 'stack' => "Error: Row 12 has no rent\n    at read (https://app.example.com/build/assets/app-3fA9xQ1z.js:1:42)"]],
+            'breadcrumbs' => [['at' => '10:00:00.000', 'category' => 'note', 'message' => 'Chose the yearly plan', 'data' => ['plan' => 'yearly']]],
+        ]);
+        $this->page($handled)->assertStatus(202);
+        $this->page($this->report(['name' => 'Message', 'kind' => 'message', 'level' => 'fatal', 'message' => 'The partners feed came back empty']))->assertStatus(202);
+
+        [$first, $second] = array_column($sent->getArrayCopy(), 'report');
+
+        foreach (['level', 'tags', 'fingerprint', 'causes', 'breadcrumbs'] as $field) {
+            $this->assertSame($handled[$field], $first[$field], "The page's {$field} did not reach the service as it was sent.");
+        }
+
+        $this->assertSame(['message', 'fatal'], [$second['kind'], $second['level']]);
+        $this->assertSame([], $this->violations(['reports' => $sent->getArrayCopy()]));
+        $this->assertSame($handled['tags'], $this->recorded()[0]['report']['report']['tags'], 'The record at home holds it too.');
+    }
+
+    public function test_every_field_of_the_contract_is_passed_on_or_left_out_on_purpose(): void
+    {
+        // The page's contract grows in the service first (schemas/, a copy of its own). A field this route does not
+        // know would be dropped from every report it receives, in silence: name it here, in one list or the other.
+        $contract = array_keys(json_decode((string) file_get_contents(Fixtures::schemaDir().'/browser-error.schema.json'), true)['properties']);
+        $known = [...BrowserReport::PASSED_ON, ...BrowserReport::NOT_PASSED_ON];
+
+        $this->assertSame([], array_values(array_diff($contract, $known)), 'The contract names a field the receive route drops.');
+        $this->assertSame([], array_values(array_diff($known, $contract)), 'The receive route keeps a field the contract does not name.');
+        $this->assertSame(BrowserReport::PASSED_ON, array_keys(BrowserReport::known(array_fill_keys($contract, 'x'))));
+    }
+
     public function test_it_answers_a_page_as_the_service_would(): void
     {
         Http::fake();
@@ -153,6 +193,9 @@ final class ReceiveTest extends TestCase
         $this->page(['name' => 'TypeError', 'message' => 'x', 'kind' => 'shout', 'url' => '/', 'release' => str_repeat('r', 65)])
             ->assertStatus(400)->assertSee('Not a browser error: release, kind')->assertHeader('Access-Control-Allow-Origin', self::SITE);
         $this->page(['name' => 'TypeError'])->assertStatus(400)->assertSee('Not a browser error: message, kind, url');
+        $this->page($this->report(['level' => 'loud', 'causes' => array_fill(0, 5, ['name' => 'Error', 'message' => 'x']), 'tags' => ['a', 'b'], 'fingerprint' => 'feed']))
+            ->assertStatus(400)->assertSee('Not a browser error: level, causes, fingerprint, tags');
+        $this->page($this->report(['tags' => array_fill_keys(array_map(fn (int $n): string => "t{$n}", range(1, 21)), 'x')]))->assertStatus(400)->assertSee('tags');
         $this->raw('not json')->assertStatus(400)->assertSee('Not JSON.');
         $this->raw('["a list"]')->assertStatus(400);
         $this->raw((string) json_encode($this->report(['stack' => str_repeat('s', 70000)])))->assertStatus(413);
@@ -218,6 +261,47 @@ final class ReceiveTest extends TestCase
         $kept = $this->recorded()[0]['report'];
         $this->assertSame(['42', 'ws-1', self::CHROME], [$kept['subject'], $kept['account'], $kept['agent']]);
         $this->assertSame('/leases/4821/tenants/01a17862-0000-7000-8000-000000000001', $kept['report']['url']);
+    }
+
+    public function test_no_person_takes_the_ids_out_of_what_the_page_s_own_code_said(): void
+    {
+        $this->with(['sends' => 'no_person']);
+        $sent = $this->collect();
+
+        $this->page($this->report([
+            'kind' => 'manual',
+            'level' => 'warning',
+            'tags' => ['plan' => 'pro', 'customer' => 'cus_90211', 'tenant' => 90211, 'seats' => 12, 'trial' => true],
+            'fingerprint' => ['feed-empty', 'tenant-90211'],
+            'causes' => [[
+                'name' => 'Error',
+                'message' => 'Feed 4821 of user 90211 has no rent',
+                'stack' => "Error: Feed 4821 of user 90211 has no rent\n    at read (https://app.example.com/build/assets/app-3fA9xQ1z.js:1:90211)",
+            ]],
+            'breadcrumbs' => [
+                ['at' => '10:00:00.000', 'category' => 'note', 'message' => 'Opened lease 4821', 'data' => ['lease' => 4821, 'step' => 2, 'owner' => 'user-90211']],
+                ['at' => '10:00:01.000', 'category' => 'http', 'message' => '/leases/4821', 'data' => ['method' => 'GET', 'status' => 500, 'ms' => 1250]],
+            ],
+        ]), token: Errors::clientConfig(42, 'ws-1')['token'])->assertStatus(202);
+
+        $report = $sent[0]['report'];
+        $this->assertSame('warning', $report['level'], 'How bad it is names nobody.');
+        $this->assertSame(['plan' => 'pro', 'customer' => 'cus_[n]', 'tenant' => '[n]', 'seats' => 12, 'trial' => true], $report['tags']);
+        $this->assertSame(['feed-empty', 'tenant-[n]'], $report['fingerprint']);
+        $this->assertSame('Feed [n] of user [n] has no rent', $report['causes'][0]['message']);
+        $this->assertSame("Error: Feed [n] of user [n] has no rent\n    at read (https://app.example.com/build/assets/app-3fA9xQ1z.js:1:90211)", $report['causes'][0]['stack']);
+        $this->assertSame(['Opened lease [n]', ['lease' => '[n]', 'step' => 2, 'owner' => 'user-[n]']], [$report['breadcrumbs'][0]['message'], $report['breadcrumbs'][0]['data']]);
+        $this->assertSame(['/leases/{id}', ['method' => 'GET', 'status' => 500, 'ms' => 1250]], [$report['breadcrumbs'][1]['message'], $report['breadcrumbs'][1]['data']], 'The SDK\'s own step keeps its status and its time.');
+        $this->assertSame([], $this->violations(['reports' => $sent->getArrayCopy()]));
+
+        // A frame's own column apart, none of the ids left.
+        $without = (string) json_encode([...$sent[0], 'report' => [...$report, 'causes' => [['message' => $report['causes'][0]['message']]]]]);
+
+        foreach (['"42"', 'ws-1', '90211', '4821'] as $personal) {
+            $this->assertStringNotContainsString($personal, $without, "{$personal} left the server.");
+        }
+
+        $this->assertSame(90211, $this->recorded()[0]['report']['report']['tags']['tenant'], 'The record at home holds it whole.');
     }
 
     public function test_nothing_keeps_it_in_the_record_and_calls_nobody(): void

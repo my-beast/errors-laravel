@@ -12,7 +12,23 @@ final class BrowserReport
 {
     private const UUID = '/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/';
 
-    private const KINDS = ['error', 'unhandledrejection', 'react', 'manual'];
+    private const KINDS = ['error', 'unhandledrejection', 'react', 'manual', 'message'];
+
+    private const LEVELS = ['warning', 'error', 'fatal'];
+
+    /** What a page's report may hold several of, and how many (the service's own caps). */
+    private const LISTS = ['breadcrumbs' => 30, 'causes' => 4, 'fingerprint' => 10];
+
+    /**
+     * What is kept and passed on: every field the contract names but `env`. Where a report was received is this
+     * server's word (MYBEAST_ERRORS_ENVIRONMENT), never the page's.
+     */
+    public const PASSED_ON = [
+        'event_id', 'name', 'message', 'kind', 'level', 'url', 'stack', 'component', 'component_stack', 'causes', 'breadcrumbs', 'tags',
+        'fingerprint', 'release', 'recording_id', 'recording_at_ms',
+    ];
+
+    public const NOT_PASSED_ON = ['env'];
 
     /** Texts and how long each may be; the first four must be there. */
     private const TEXTS = ['name' => 200, 'message' => 2000, 'url' => 2000, 'stack' => 20000, 'component' => 200, 'component_stack' => 5000, 'release' => 64];
@@ -53,10 +69,23 @@ final class BrowserReport
             }
         }
 
-        $crumbs = $report['breadcrumbs'] ?? null;
+        if (($report['level'] ?? null) !== null && ! in_array($report['level'], self::LEVELS, true)) {
+            $bad[] = 'level';
+        }
 
-        if ($crumbs !== null && (! is_array($crumbs) || ! array_is_list($crumbs) || count($crumbs) > 30)) {
-            $bad[] = 'breadcrumbs';
+        foreach (self::LISTS as $field => $most) {
+            $list = $report[$field] ?? null;
+
+            if ($list !== null && (! is_array($list) || ! array_is_list($list) || count($list) > $most)) {
+                $bad[] = $field;
+            }
+        }
+
+        // The page's own facts: names and their values, twenty at the most.
+        $tags = $report['tags'] ?? null;
+
+        if ($tags !== null && (! is_array($tags) || count($tags) > 20 || ($tags !== [] && array_is_list($tags)))) {
+            $bad[] = 'tags';
         }
 
         $env = $report['env'] ?? null;
@@ -82,8 +111,6 @@ final class BrowserReport
      */
     public static function known(array $report): array
     {
-        return array_intersect_key($report, array_flip([
-            'event_id', 'name', 'message', 'kind', 'url', 'stack', 'component', 'component_stack', 'breadcrumbs', 'release', 'recording_id', 'recording_at_ms',
-        ]));
+        return array_intersect_key($report, array_flip(self::PASSED_ON));
     }
 }

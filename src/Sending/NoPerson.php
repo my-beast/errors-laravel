@@ -152,10 +152,39 @@ final class NoPerson
             }
         }
 
+        // What it was thrown because of: each cause a message and a stack of its own.
+        foreach ((array) ($report['causes'] ?? []) as $i => $cause) {
+            if (! is_array($cause)) {
+                continue;
+            }
+
+            if (is_string($cause['message'] ?? null)) {
+                $report['causes'][$i]['message'] = self::text($cause['message']);
+            }
+
+            if (is_string($cause['stack'] ?? null)) {
+                $report['causes'][$i]['stack'] = self::stack($cause['stack']);
+            }
+        }
+
         foreach ((array) ($report['breadcrumbs'] ?? []) as $i => $crumb) {
             if (is_array($crumb) && is_string($crumb['message'] ?? null)) {
                 $report['breadcrumbs'][$i]['message'] = self::crumb($crumb['message']);
             }
+
+            // A step of the page's own carries the page's own facts; the SDK's steps carry a method, a status, a time.
+            if (is_array($crumb) && ($crumb['category'] ?? null) === 'note' && is_array($crumb['data'] ?? null)) {
+                $report['breadcrumbs'][$i]['data'] = self::facts($crumb['data']);
+            }
+        }
+
+        // What the page's own code added goes by the rule of a server's (event()): its ids out, its names kept.
+        if (is_array($report['tags'] ?? null)) {
+            $report['tags'] = array_map(static fn (mixed $value): mixed => self::facts($value), $report['tags']);
+        }
+
+        if (is_array($report['fingerprint'] ?? null)) {
+            $report['fingerprint'] = array_values(array_map(static fn (mixed $part): mixed => self::facts($part), $report['fingerprint']));
         }
 
         // A recording is someone's: with nobody named there is none to open.
