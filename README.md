@@ -181,10 +181,13 @@ a name written in plain words: under `no_person`, keep names out of your own tag
 sends everything, so without receiving `clientConfig()` and `guestConfig()` answer null under them, and the pages
 send nothing.
 
-**The record** (`MYBEAST_ERRORS_RECORD_CHANNEL`) is a channel from your `config/logging.php`. Each report is one line,
-`mybeast.error`, with the whole report as its context, written before the report is stripped or sent. Name a channel
-that stays on your server or in your own cloud. Never one that ships its lines elsewhere: with `mybeast/logs-laravel`
-installed, keep its channel out of this one's stack.
+**The record** (`MYBEAST_ERRORS_RECORD_CHANNEL`) is a channel from your `config/logging.php`. Each report is one
+entry, `mybeast.error`, with the whole report as its context, written before the report is stripped or sent. Name a
+channel that stays on your server or in your own cloud. Never one that ships its lines elsewhere: with
+`mybeast/logs-laravel` installed, keep its channel out of this one's stack. Laravel's own line format writes a
+stack's line breaks as line breaks, so there an entry is several lines; give the channel a JSON formatter
+(`'formatter' => Monolog\Formatter\JsonFormatter::class`) where each report must be one line, as a log collector
+reads it.
 
 **Receiving** (`MYBEAST_ERRORS_RECEIVE=true`) adds a route, `POST mybeast/errors/v1/browser-errors`, that takes
 exactly what `@mybeast/errors` sends My Beast. `Errors::clientConfig()` and `guestConfig()` then hand the page this
@@ -192,7 +195,8 @@ app's address as its `url`, so a page that takes its config from them needs no c
 by hand names `https://<this app>/mybeast/errors` as `url`.
 - The route checks the page's origin against `MYBEAST_ERRORS_RECEIVE_ORIGINS`, the public key, the size and the
   shape, and answers as My Beast does (202, 403, 413, 400). It reads who it was from the client token with your
-  signing key. A token that doesn't hold makes a guest's report, never a lost one.
+  signing key. A token that doesn't hold makes a guest's report, never a lost one. What the page's own code said -
+  a level, tags, its own grouping, a cause - is kept and passed on with the rest.
 - The report is written to the record, then waits in a spool of its own and is passed on right after the response
   and every minute, with your server secret. Under `no_person` it is stripped first; under `nothing` it stays in
   the record.
@@ -204,7 +208,8 @@ by hand names `https://<this app>/mybeast/errors` as `url`.
 - **The price:** when this app is down, its pages' errors about that have nowhere to go. Sent straight to My Beast
   they would arrive.
 
-**While My Beast can't be reached**, reports wait in their spools. After a send that got no answer, a request
+**While My Beast can't be reached**, reports wait in their spools - also when something else answers in its
+place (a redirect, a page): only My Beast's own answer takes a report. After a send that got no answer, a request
 doesn't try again for a minute; the scheduler's `mybeast:errors-flush` still tries every minute, and where no
 scheduler runs it, the end of a later request does once that minute has passed. In a container,
 keep `storage/app/private` on a volume that outlives a release, or what waits is lost with the container.

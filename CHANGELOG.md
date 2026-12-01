@@ -16,6 +16,9 @@
 - Under `no_person`, what the app's own code added (tags, `Errors::context`, a breadcrumb's facts, a fingerprint)
   goes with its ids out too, and an error that had a person says so (`person: withheld`): its issue reads "People
   aren't counted here".
+- The receive route takes everything a page's report may hold: what the page's own code said too - its level, its
+  tags, its own grouping, what an error was thrown because of, and a report in words (`captureMessage`). Under
+  `no_person` those go with their ids out, as a server's do.
 - `mybeast:errors-test` says what is sent, where the record is kept and whether receiving is on, and why not.
 - README: "Receive at your own address".
 
@@ -30,6 +33,9 @@
 - **A request that dies of a fatal error is reported and sent**: out of memory, out of time. For one out of memory
   the memory limit is raised by 16 MB as it ends (`out_of_memory_room_mb`), by a step Composer's autoloader
   registers before Laravel's own - `composer dump-autoload` runs with the update, as always.
+- **Only My Beast's own answer is a yes.** A redirect is never followed, and an answer that is not the service's
+  (a page of something in front of it: a gate, a captive portal, a host's "moved" page) takes nothing: what was
+  sent waits in its spool and the log says what answered. Until now such an answer with a 200 emptied the spool.
 - A check-in says what made it (`by`: `schedule`, `request`, `job`, `command`), and the scheduler runs
   `mybeast:errors-flush --scheduled`. Errors expects an hourly check-in only from an environment whose scheduler
   sends one. A new release checks in at once, not within the hour.
