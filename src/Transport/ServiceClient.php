@@ -28,7 +28,7 @@ final readonly class ServiceClient
     {
         $body = (string) gzencode((string) json_encode(['events' => $events], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
 
-        return $this->call(fn (PendingRequest $http) => $http
+        return $this->batch(fn (PendingRequest $http) => $http
             ->withHeaders(['Content-Encoding' => 'gzip'])
             ->withBody($body, 'application/json')
             ->post($this->url.'/v1/errors'), $timeout);
@@ -45,7 +45,7 @@ final readonly class ServiceClient
     {
         $body = (string) gzencode((string) json_encode(['reports' => $reports], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
 
-        return $this->call(fn (PendingRequest $http) => $http
+        return $this->batch(fn (PendingRequest $http) => $http
             ->withHeaders(['Content-Encoding' => 'gzip'])
             ->withBody($body, 'application/json')
             ->post($this->url.'/v1/relayed/browser-errors'), $timeout);
@@ -61,7 +61,7 @@ final readonly class ServiceClient
     {
         $body = (string) gzencode((string) json_encode(['transactions' => $transactions], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
 
-        return $this->call(fn (PendingRequest $http) => $http
+        return $this->batch(fn (PendingRequest $http) => $http
             ->withHeaders(['Content-Encoding' => 'gzip'])
             ->withBody($body, 'application/json')
             ->post($this->url.'/v1/transactions'), $timeout);
@@ -78,7 +78,7 @@ final readonly class ServiceClient
     {
         $body = (string) gzencode((string) json_encode($report, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
 
-        return $this->call(fn (PendingRequest $http) => $http
+        return $this->batch(fn (PendingRequest $http) => $http
             ->withHeaders(['Content-Encoding' => 'gzip'])
             ->withBody($body, 'application/json')
             ->post($this->url.'/v1/tasks'), $timeout);
@@ -123,13 +123,35 @@ final readonly class ServiceClient
     }
 
     /**
+     * A batch its door answers item by item ({accepted, duplicates, refused}). An answer without its count is not
+     * that door's, whatever its status: what was sent waits.
+     *
+     * @param  callable(PendingRequest): Response  $request
+     * @return array<string, mixed>
+     */
+    private function batch(callable $request, int $timeout): array
+    {
+        $answer = $this->call($request, $timeout);
+
+        if (! is_int($answer['accepted'] ?? null)) {
+            throw new TransportFailed('The service did not say what it took: '.mb_substr((string) json_encode($answer), 0, 200));
+        }
+
+        return $answer;
+    }
+
+    /**
+     * Only the service's own answer is a yes. A redirect is never followed - where it leads is not the service -
+     * and a 2xx that is no JSON is a page of something in front of it (a gate, a captive portal, a host's "moved"
+     * page): nothing was taken, so what was sent waits.
+     *
      * @param  callable(PendingRequest): Response  $request
      * @return array<string, mixed>
      */
     private function call(callable $request, int $timeout): array
     {
         try {
-            $response = $request(Http::withToken($this->secret)->acceptJson()->timeout($timeout)->connectTimeout(min(5, $timeout)));
+            $response = $request(Http::withToken($this->secret)->acceptJson()->withoutRedirecting()->timeout($timeout)->connectTimeout(min(5, $timeout)));
         } catch (Throwable $e) {
             throw new TransportFailed('The service could not be reached: '.$e->getMessage(), 0, $e);
         }
@@ -138,6 +160,12 @@ final readonly class ServiceClient
             throw new TransportFailed('The service answered '.$response->status().': '.mb_substr($response->body(), 0, 300));
         }
 
-        return (array) $response->json();
+        $answer = $response->json();
+
+        if (! is_array($answer)) {
+            throw new TransportFailed('The answer was not the service\'s ('.$response->status().' '.mb_substr((string) $response->header('Content-Type'), 0, 60).'): '.mb_substr($response->body(), 0, 120));
+        }
+
+        return $answer;
     }
 }

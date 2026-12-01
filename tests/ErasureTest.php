@@ -100,7 +100,10 @@ final class ErasureTest extends TestCase
             ->push(['erased' => '2'])
             ->push([])]);
 
-        foreach (range(1, 4) as $answer) {
+        // A page of something in front of the service, then three answers of the service's shape with no count.
+        $this->assertErasureFails(fn () => Errors::eraseSubject('u-1'), 'was not the service\'s');
+
+        foreach (range(2, 4) as $answer) {
             $this->assertErasureFails(fn () => Errors::eraseSubject('u-1'), 'did not say how many');
         }
 

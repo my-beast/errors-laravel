@@ -71,6 +71,41 @@ final class FlushTest extends TestCase
         $this->assertSame(1, app(Spool::class)->count());
     }
 
+    public function test_an_answer_that_is_not_the_service_s_takes_nothing(): void
+    {
+        $followed = [];
+        Http::fake(['*' => function (Request $request, array $options) use (&$followed) {
+            $followed[] = $options['allow_redirects'] ?? 'followed';
+
+            return match (count($followed)) {
+                // A gate in front of the service sends a stranger elsewhere; where it leads answers 200 to anything.
+                1 => Http::response('', 302, ['Location' => 'https://elsewhere.example.test/']),
+                // A page that answers in the service's stead: a captive portal, a host's "moved" page.
+                2 => Http::response('<html>Welcome</html>', 200, ['Content-Type' => 'text/html']),
+                // JSON of some other thing.
+                3 => Http::response(['status' => 'ok'], 200),
+                default => Http::response(['accepted' => 1, 'duplicates' => 0, 'refused' => []], 202),
+            };
+        }]);
+        Log::spy();
+
+        report(new RuntimeException('boom'));
+
+        foreach (range(1, 3) as $answer) {
+            $this->assertSame(0, Errors::flush(), "Answer {$answer} was taken for the service's yes.");
+            $this->assertSame(1, app(Spool::class)->count(), "Answer {$answer} emptied the spool.");
+        }
+
+        Log::shouldHaveReceived('warning')->with('My Beast errors: errors wait in the spool', \Mockery::on(fn (array $context): bool => str_contains($context['reason'], 'answered 302')))->once();
+        Log::shouldHaveReceived('warning')->with('My Beast errors: errors wait in the spool', \Mockery::on(fn (array $context): bool => str_contains($context['reason'], 'was not the service\'s')))->once();
+        Log::shouldHaveReceived('warning')->with('My Beast errors: errors wait in the spool', \Mockery::on(fn (array $context): bool => str_contains($context['reason'], 'did not say what it took')))->once();
+
+        // The service itself answers: it goes, once.
+        $this->assertSame(1, Errors::flush());
+        $this->assertSame(0, app(Spool::class)->count());
+        $this->assertSame([false, false, false, false], $followed, 'A redirect is never followed: where it leads is not the service.');
+    }
+
     public function test_past_the_months_limit_events_are_dropped_and_said_once_a_month(): void
     {
         Http::fakeSequence('rec.example.test/v1/errors')
