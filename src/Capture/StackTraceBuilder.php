@@ -45,6 +45,44 @@ final class StackTraceBuilder
     }
 
     /**
+     * Where the host's code stood when it reported something in words (Errors::message): the frames of a backtrace,
+     * newest first, without the SDK's own and the facade's.
+     *
+     * @param  list<array<string, mixed>>  $trace  debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS)
+     * @return list<array<string, mixed>>
+     */
+    public function backtrace(array $trace): array
+    {
+        $own = dirname(__DIR__).DIRECTORY_SEPARATOR;
+        $frames = [];
+        $withContext = 0;
+
+        foreach ($trace as $i => $entry) {
+            $file = $entry['file'] ?? null;
+
+            if (! is_string($file) || str_starts_with($file, $own) || str_ends_with($file, 'Illuminate'.DIRECTORY_SEPARATOR.'Support'.DIRECTORY_SEPARATOR.'Facades'.DIRECTORY_SEPARATOR.'Facade.php')) {
+                continue;
+            }
+
+            $frame = $this->frame($file, (int) ($entry['line'] ?? 0), $trace[$i + 1] ?? null);
+
+            if ($frame['in_app'] && $withContext < self::MAX_CONTEXT_FRAMES) {
+                $frame['context'] = $this->context($file, $frame['line']);
+                $withContext++;
+            }
+
+            unset($frame['abs_file']);
+            $frames[] = $frame;
+
+            if (count($frames) >= self::MAX_FRAMES) {
+                break;
+            }
+        }
+
+        return $frames;
+    }
+
+    /**
      * Scrubbed; a QueryException keeps its SQL but loses the bound values. The driver's own line keeps its numbers -
      * "General error: 1 no such table" is the driver's code, not a value - and loses what it quotes ("Duplicate
      * entry '…'").

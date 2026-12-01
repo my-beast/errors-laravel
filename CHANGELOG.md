@@ -13,6 +13,9 @@
   reaches My Beast.
 - After a send that got no answer, a request doesn't try again for a minute: with the line to My Beast cut, each
   error held a PHP worker for three seconds.
+- Under `no_person`, what the app's own code added (tags, `Errors::context`, a breadcrumb's facts, a fingerprint)
+  goes with its ids out too, and an error that had a person says so (`person: withheld`): its issue reads "People
+  aren't counted here".
 - `mybeast:errors-test` says what is sent, where the record is kept and whether receiving is on, and why not.
 - README: "Receive at your own address".
 
@@ -29,7 +32,16 @@
   registers before Laravel's own - `composer dump-autoload` runs with the update, as always.
 - A check-in says what made it (`by`: `schedule`, `request`, `job`, `command`), and the scheduler runs
   `mybeast:errors-flush --scheduled`. Errors expects an hourly check-in only from an environment whose scheduler
-  sends one.
+  sends one. A new release checks in at once, not within the hour.
+- **A Livewire request is named by its component and method** (`livewire admin.orders-table::delete`), in an
+  error's transaction, its tags and in Performance. By its route, every error of a Filament back office was "the
+  same place".
+- **More steps before an error**: outgoing calls (host, scrubbed path, status, time), e-mails and notifications
+  sent (by class), jobs queued; 50 steps a run, 30 before.
+- **A job on the sync queue no longer wipes its request's steps.** It ran "in a worker" as far as the SDK knew, so
+  the trail started again in the middle of the request.
+- **From the app's own code**: `Errors::tag()`, `tags()`, `context()`, `breadcrumb()`, `fingerprint()`,
+  `Errors::message()`, and `Errors::capture($e, level:, tags:, fingerprint:)`.
 
 ## 0.1.1 - 2026-11-01
 

@@ -30,6 +30,9 @@ final class ErrorReporter
 
     private const REQUEST_ID = '/^[A-Za-z0-9._:-]{1,64}$/';
 
+    /** The names of the SDK's own tags (ownTags()): every other tag of an event is the host's own. */
+    public const OWN_TAGS = ['environment', 'release', 'transaction', 'runtime', 'handled_by', 'route', 'action', 'queue', 'livewire'];
+
     /** @var WeakMap<Throwable, true> */
     private WeakMap $seen;
 
@@ -67,7 +70,12 @@ final class ErrorReporter
         unset($this->state['reference']);
     }
 
-    public function capture(Throwable $e): void
+    /**
+     * @param  'warning'|'error'|'fatal'|null  $level  the host's word for one it caught and reports itself
+     * @param  array<string, string|int|float|bool>  $tags  for this event alone, on top of the run's (Errors::tag)
+     * @param  list<string>|null  $fingerprint  the host's own grouping for this event
+     */
+    public function capture(Throwable $e, ?string $level = null, array $tags = [], ?array $fingerprint = null): void
     {
         if ($this->capturing || isset($this->seen[$e])) {
             return;
@@ -77,7 +85,8 @@ final class ErrorReporter
         $this->seen[$e] = true;
 
         try {
-            $event = $this->payload($e);
+            $exceptions = $this->builder()->exceptions($e);
+            $event = $this->payload($e::class, $exceptions, self::level($level) ?? ($e instanceof FatalError ? 'fatal' : 'error'), $tags, $fingerprint);
             $this->state['reference'] = self::referenceFor($event['event_id']);
             $this->sink->put($event);
         } catch (Throwable $failure) {
@@ -87,10 +96,51 @@ final class ErrorReporter
         }
     }
 
-    /** @return array<string, mixed> */
-    private function payload(Throwable $e): array
+    /**
+     * Something the host reports in words, with no exception: "the feed answered with no items". An event like any
+     * other - grouped by where it was said and what it says, with the steps before it.
+     *
+     * @param  array<string, string|int|float|bool>  $tags
+     * @param  list<string>|null  $fingerprint
+     */
+    public function message(string $text, ?string $level = null, array $tags = [], ?array $fingerprint = null): void
     {
-        $exceptions = (new StackTraceBuilder($this->app->basePath(), (int) ($this->config['context_lines'] ?? 5)))->exceptions($e);
+        if ($this->capturing || trim($text) === '') {
+            return;
+        }
+
+        $this->capturing = true;
+
+        try {
+            $frames = $this->builder()->backtrace(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 60));
+            $event = $this->payload('Message', [['class' => 'Message', 'message' => Scrubber::text($text), 'frames' => $frames]], self::level($level) ?? 'warning', $tags, $fingerprint);
+            $this->state['reference'] = self::referenceFor($event['event_id']);
+            $this->sink->put($event);
+        } catch (Throwable $failure) {
+            Log::warning('My Beast errors: could not capture a message', ['reason' => $failure->getMessage()]);
+        } finally {
+            $this->capturing = false;
+        }
+    }
+
+    private function builder(): StackTraceBuilder
+    {
+        return new StackTraceBuilder($this->app->basePath(), (int) ($this->config['context_lines'] ?? 5));
+    }
+
+    private static function level(?string $level): ?string
+    {
+        return in_array($level, ['warning', 'error', 'fatal'], true) ? $level : null;
+    }
+
+    /**
+     * @param  list<array{class: string, message: string, frames: list<array<string, mixed>>}>  $exceptions
+     * @param  array<string, mixed>  $tags
+     * @param  list<string>|null  $fingerprint
+     * @return array<string, mixed>
+     */
+    private function payload(string $class, array $exceptions, string $level, array $tags, ?array $fingerprint): array
+    {
         $request = $this->app->bound('request') ? $this->app->make('request') : null;
         // "In a request" = a route matched; runningInConsole() alone is also true for HTTP tests.
         $console = $this->app->runningInConsole() && $request?->route() === null;
@@ -101,13 +151,24 @@ final class ErrorReporter
         $who = $this->identity->resolve();
         $release = Release::current($this->config['release'] ?? null, $this->app->basePath());
         $environment = Contract::environment($this->config['environment'] ?? $this->app->environment());
+        $livewire = $this->breadcrumbs->context()['livewire'] ?? null;
+
+        // The run's own tags and this event's: the host's facts first, then the SDK's, which a host's never replaces.
+        foreach ($tags as $name => $value) {
+            if (is_string($name) && (is_scalar($value) || $value === null)) {
+                $this->breadcrumbs->tag($name, $value);
+            }
+        }
+
+        $fingerprint = $fingerprint ?? $this->breadcrumbs->fingerprint();
+        $fingerprint = $fingerprint === null ? null : array_values(array_filter(array_map(fn (mixed $part): string => mb_substr((string) $part, 0, 200), array_slice($fingerprint, 0, 10)), fn (string $part): bool => $part !== ''));
 
         return [
             'event_id' => (string) Str::uuid7(),
             'occurred_at' => now()->format('Y-m-d\TH:i:s.vP'),
             'platform' => 'php',
-            'level' => $e instanceof FatalError ? 'fatal' : 'error',
-            'exception_class' => $e::class,
+            'level' => $level,
+            'exception_class' => $class,
             'message' => $exceptions[0]['message'],
             'exceptions' => $exceptions,
             'transaction' => $transaction,
@@ -119,6 +180,7 @@ final class ErrorReporter
             'internal' => $who?->internal ?? false,
             'environment' => $environment,
             'release' => $release,
+            'fingerprint' => $fingerprint === [] ? null : $fingerprint,
             'context' => array_filter([
                 'runtime' => [
                     'php' => PHP_VERSION,
@@ -130,19 +192,36 @@ final class ErrorReporter
                 'breadcrumbs' => $this->breadcrumbs->all(),
                 'request' => $http,
                 'job' => $job,
+                'livewire' => $livewire,
+                'contexts' => $this->breadcrumbs->facts() ?: null,
                 'recording' => is_string($recording) && Str::isUuid($recording) ? $this->recording($recording, $request?->header('X-Recording-At')) : null,
-                'tags' => array_filter([
-                    'environment' => $environment,
-                    'release' => $release,
-                    'transaction' => $transaction,
-                    'runtime' => 'php '.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION,
-                    'handled_by' => $job ? 'queue' : ($console ? 'cli' : 'http'),
-                    'route' => $http['route'] ?? null,
-                    'action' => $http['action'] ?? null,
-                    'queue' => $job['queue'] ?? null,
-                ]),
+                'tags' => array_merge($this->breadcrumbs->tags(), $this->ownTags($environment, $release, $transaction, $job, $console, $http, $livewire)),
             ], fn (mixed $value): bool => $value !== null),
         ];
+    }
+
+    /**
+     * The SDK's own tags: what was running and where (their names are OWN_TAGS). A host's tag of the same name
+     * gives way to these.
+     *
+     * @param  array<string, mixed>|null  $job
+     * @param  array<string, mixed>|null  $http
+     * @param  array<string, mixed>|null  $livewire
+     * @return array<string, string>
+     */
+    private function ownTags(string $environment, ?string $release, ?string $transaction, ?array $job, bool $console, ?array $http, ?array $livewire): array
+    {
+        return array_filter([
+            'environment' => $environment,
+            'release' => $release,
+            'transaction' => $transaction,
+            'runtime' => 'php '.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION,
+            'handled_by' => $job ? 'queue' : ($console ? 'cli' : 'http'),
+            'route' => $http['route'] ?? null,
+            'action' => $http['action'] ?? null,
+            'queue' => $job['queue'] ?? null,
+            'livewire' => $livewire['component'] ?? null,
+        ]);
     }
 
     /**

@@ -87,7 +87,15 @@ final class SendsTest extends TestCase
         $this->refreshApplication();
         Http::fake(['rec.example.test/v1/errors' => Http::response(['accepted' => 1, 'duplicates' => 0, 'refused' => []], 202)]);
         Errors::identifyUsing(fn (): Identity => new Identity('u-7', 'ws-2', internal: true));
-        Route::get('/leases/{lease}/tenants/{tenant}', fn () => throw new RuntimeException('Tenant 90211 of lease 01a17862-0000-7000-8000-000000000001 owes 1200'));
+        Route::get('/leases/{lease}/tenants/{tenant}', function (): never {
+            // What the app's own code says of the moment.
+            Errors::tags(['region' => 'eu', 'customer' => 'cus_90211', 'seats' => 12]);
+            Errors::context('lease', ['id' => 4821, 'state' => 'overdue', 'tenant' => ['number' => 90211, 'floor' => 3]]);
+            Errors::breadcrumb('Opened lease 4821', ['lease' => 4821, 'step' => 2]);
+            Errors::fingerprint('lease-overdue', 'tenant-90211');
+
+            throw new RuntimeException('Tenant 90211 of lease 01a17862-0000-7000-8000-000000000001 owes 1200');
+        });
 
         // The request's own end sends it (the terminating flush): one call, with one event.
         $this->withHeader('X-Request-Id', '01JBFX3W2KQ7S3VZ0H5M9N2P4R')->get('/leases/4821/tenants/90211')->assertStatus(500);
@@ -105,6 +113,17 @@ final class SendsTest extends TestCase
             $this->assertSame(RuntimeException::class, $event['exception_class']);
             $this->assertNotEmpty($event['exceptions'][0]['frames']);
 
+            // What the app's own code added keeps its shape and loses its ids; the SDK's own tags stay as they are.
+            $tags = $event['context']['tags'];
+            $this->assertSame(['eu', 'cus_[n]', '12'], [$tags['region'], $tags['customer'], $tags['seats']]);
+            $this->assertSame(['testing', 'http', 'php '.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION], [$tags['environment'], $tags['handled_by'], $tags['runtime']]);
+            $this->assertSame(['lease' => ['id' => '[n]', 'state' => 'overdue', 'tenant' => ['number' => '[n]', 'floor' => 3]]], $event['context']['contexts']);
+            $note = collect($event['context']['breadcrumbs'])->firstWhere('category', 'note');
+            $this->assertSame(['Opened lease [n]', ['lease' => '[n]', 'step' => 2]], [$note['message'], $note['data']]);
+            $this->assertSame(['lease-overdue', 'tenant-[n]'], $event['fingerprint']);
+            // Someone was named and is kept at home: the service is told so, and does not count the event as nobody's.
+            $this->assertSame('withheld', $tags['person']);
+
             foreach (['u-7', 'ws-2', '4821', '90211', '01a17862', '01JBFX3W'] as $personal) {
                 $this->assertStringNotContainsString($personal, $whole, "{$personal} left the server.");
             }
@@ -119,6 +138,11 @@ final class SendsTest extends TestCase
         $this->assertSame(['u-7', 'ws-2', '01JBFX3W2KQ7S3VZ0H5M9N2P4R'], [$kept['subject'], $kept['account'], $kept['request_id']]);
         $this->assertSame('/leases/4821/tenants/90211', $kept['request_url']);
         $this->assertStringContainsString('90211', $kept['message']);
+        $this->assertSame(['cus_90211', 4821, ['lease-overdue', 'tenant-90211']], [$kept['context']['tags']['customer'], $kept['context']['contexts']['lease']['id'], $kept['fingerprint']]);
+        $this->assertArrayNotHasKey('person', $kept['context']['tags']);
+
+        // An error nobody was named for is nobody's, and is not said to be anyone's kept back.
+        $this->assertArrayNotHasKey('person', NoPerson::event(['subject' => null, 'account' => null, 'context' => ['tags' => ['region' => 'eu']]])['context']['tags']);
     }
 
     public function test_nothing_makes_no_call_at_all_and_keeps_the_record(): void

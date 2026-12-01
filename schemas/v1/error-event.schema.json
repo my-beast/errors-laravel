@@ -8,7 +8,7 @@
     "properties": {
         "event_id": { "type": "string", "format": "uuid", "pattern": "^[0-9a-fA-F-]{36}$" },
         "occurred_at": { "type": "string", "description": "ISO 8601 with milliseconds and offset. A future one is placed at now; one older than the project keeps events is refused." },
-        "platform": { "enum": ["php", "javascript", "other"], "default": "other" },
+        "platform": { "enum": ["php", "javascript", "node", "other"], "default": "other", "description": "`node`: JavaScript on a server (a Node process, Next.js rendering there). `javascript` is the browser's, which sends to /v1/browser-errors." },
         "level": { "enum": ["warning", "error", "fatal"], "default": "error" },
         "exception_class": { "type": "string", "minLength": 1, "maxLength": 255 },
         "message": { "type": "string", "minLength": 1, "maxLength": 20000 },
@@ -63,7 +63,7 @@
         "fingerprint": { "type": ["array", "null"], "maxItems": 10, "items": { "type": "string", "maxLength": 200 }, "description": "The host's own grouping, instead of the service's." },
         "context": {
             "type": "object",
-            "description": "Free-form, at most 64 KB as JSON. Known keys: runtime, breadcrumbs [{at, category, message, data?}], request {route, uri, action, params, fields, files, kind}, job, recording {id, at_ms?}, tags {string: string}."
+            "description": "Free-form, at most 64 KB as JSON. Known keys: runtime, breadcrumbs [{at, category, message, data?}], request {route, uri, action, params, fields, files, kind}, job, recording {id, at_ms?}, tags {string: string} - the SDK's own and the host's (at most 20 of the host's, names `^[a-z][a-z0-9_.-]{0,31}$`, values up to 200 characters; never a person) -, contexts {name: {…}} - the host's own facts about the moment, by name, scrubbed as text is."
         }
     }
 }

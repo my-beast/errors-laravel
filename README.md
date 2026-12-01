@@ -90,6 +90,16 @@ table"), and under Octane each request starts with a clean trail. The service sc
 - Past the project's monthly limit (its package's), the service refuses the rest of the month's events and samples
   as `monthly-limit`. They are dropped, and the log says so once a month, and once when the service takes them again.
 
+**A Livewire page is named by its component.** Every Livewire page - a whole Filament panel - posts to one route,
+so by the route alone every error of a back office happened in "the same place". The SDK reads which component the
+request is for and which method it calls (`livewire admin.orders-table::delete`): names from your own code, never
+the component's state or what was typed. Performance lists such a request as `LIVEWIRE admin.orders-table delete`.
+
+**The steps before an error** also hold what the app sent out: its calls to other services (the host, a scrubbed
+path, the status, how long - never a body, a header or a query's values), the e-mails and notifications it sent (by
+their class, never a subject or a recipient) and the jobs it queued. Often the cause stands right there: `POST
+api.example.com/emails → 429`. A job run on the sync queue is one more step of its request.
+
 ```php
 use MyBeast\Errors\Laravel\Capture\Identity;
 use MyBeast\Errors\Laravel\Facades\Errors;
@@ -106,6 +116,31 @@ Errors::scrubUsing(fn (string $text): string => preg_replace('/\bCUST-\d+\b/', '
 // The reference a customer can quote ("mention reference 7F3A9C21") - set before anything is sent.
 $reference = Errors::lastReference();
 ```
+
+**From your own code**, when you know more than the SDK can see:
+
+```php
+// A fact to tell this request's or job's errors apart by. Never a person.
+Errors::tag('region', 'eu');
+Errors::context('import', ['file' => 'feed.xml', 'row' => 412]);   // your own facts about the moment, scrubbed
+Errors::breadcrumb('Chose the yearly plan');                        // a step of your own among the steps before
+
+// An exception you caught and handled, worth knowing about all the same.
+Errors::capture($e, level: 'warning', tags: ['feed' => 'partners']);
+
+// Something worth an issue that is no exception.
+Errors::message('The partners feed came back empty', level: 'warning');
+
+// Your own grouping, when you know two errors are one cause (or one error is two).
+Errors::capture($e, fingerprint: ['feed-timeout', $feed->name]);
+```
+
+A tag's name is a lower-case word of up to 32 characters (letters, digits, `.`, `_`, `-`), at most 20 a run; one
+named like the SDK's own (`environment`, `release`, `route` …) gives way to it. A job starts without the tags of
+the request that queued it.
+
+**No person in a report.** For an app whose users' data may not leave where it runs: `MYBEAST_ERRORS_SENDS=no_person`,
+under "Receive at your own address" below. The error itself still arrives.
 
 `Identity` also takes `account` (the team or workspace they work in) and `internal` (`true` for your own staff) if
 your users have them: `account: (string) auth()->user()->team_id`, `internal: (bool) auth()->user()->is_staff`.
@@ -129,10 +164,11 @@ MYBEAST_ERRORS_RECEIVE_ORIGINS=https://app.example.com,https://www.example.com
 | | Your server sends |
 |---|---|
 | `full` | Every report as it is. The same as leaving the line out. |
-| `no_person` | What broke, without who it happened to: no `subject`, no `account`, no request id, the route's pattern for the path (`/leases/{lease}`), and every id out of every text ("Lease [n] of user [n] is gone"). Stack frames stay. |
+| `no_person` | What broke, without who it happened to: no `subject`, no `account`, no request id, the route's pattern for the path (`/leases/{lease}`), and every id out of every text ("Lease [n] of user [n] is gone"). Stack frames stay. What your own code added (a tag, `Errors::context`, a breadcrumb's facts, a fingerprint) goes by the same rule: ids out, numbers of three digits or more among them. An error that had a person says so (`person: withheld`), and its issue reads "People aren't counted here", not "0 customers hit". |
 | `nothing` | No call to My Beast at all, the hourly check-in included. Reports are kept in the record and nowhere else, so this needs `MYBEAST_ERRORS_RECORD_CHANNEL`. |
 
-A word that is none of the three switches the SDK off and says so in the log: a typo must not send.
+A word that is none of the three switches the SDK off and says so in the log: a typo must not send. No rule finds
+a name written in plain words: under `no_person`, keep names out of your own tags and facts.
 
 `no_person` and `nothing` hold for a page only with receiving on (below). A page that sends straight to My Beast
 sends everything, so without receiving `clientConfig()` and `guestConfig()` answer null under them, and the pages

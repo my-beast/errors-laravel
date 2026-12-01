@@ -60,14 +60,14 @@ return [
     'out_of_memory_room_mb' => (int) env('MYBEAST_ERRORS_OUT_OF_MEMORY_ROOM_MB', 16),
 
     // Breadcrumbs kept per request or job, and lines of source around each in-app frame.
-    'breadcrumbs' => 30,
+    'breadcrumbs' => 50,
     'context_lines' => 5,
 
     /*
      * What leaves this server (README, "Receive at your own address"):
      *   full       every report as it is - the same as leaving this unset;
      *   no_person  without who it happened to: no subject, no account, the route's pattern for the path, ids out
-     *              of every text;
+     *              of every text and of what the app's own code added (tags, context, a step's facts, a grouping);
      *   nothing    no call to the service at all: reports are kept in the record below, and nowhere else.
      * A word that is none of these switches the SDK off: a typo must not send.
      */

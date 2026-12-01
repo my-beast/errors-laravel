@@ -7,6 +7,7 @@ namespace MyBeast\Errors\Laravel\Tests;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use MyBeast\Errors\Laravel\Errors;
 use MyBeast\Errors\Laravel\ErrorsServiceProvider;
 use Orchestra\Testbench\TestCase;
 
@@ -78,6 +79,22 @@ final class CheckInTest extends TestCase
         $this->assertArrayNotHasKey('test', $body, 'the scheduler\'s is no test');
         $this->assertSame('schedule', $body['by'], 'a beat the service may expect again in an hour');
         $this->assertSame([], Fixtures::violations($body, 'checkin.schema.json'));
+    }
+
+    public function test_a_new_release_checks_in_at_once(): void
+    {
+        Http::fake(['rec.example.test/v1/checkins' => Http::response(['heard' => true], 202)]);
+
+        $this->artisan('mybeast:errors-flush --scheduled')->assertSuccessful();
+
+        // A deploy: the next flush does not wait for the hour, so the service hears the release within a minute.
+        config(['mybeast-errors.release' => 'r-43']);
+        $this->app->forgetInstance(Errors::class);
+        $this->artisan('mybeast:errors-flush --scheduled')->assertSuccessful();
+        $this->artisan('mybeast:errors-flush --scheduled')->assertSuccessful();
+
+        Http::assertSentCount(2);
+        $this->assertSame(['r-42', 'r-43'], [Http::recorded()[0][0]->data()['release'], Http::recorded()[1][0]->data()['release']]);
     }
 
     public function test_the_scheduler_runs_the_flush_as_its_own(): void

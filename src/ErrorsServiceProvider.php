@@ -19,6 +19,7 @@ use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
@@ -30,6 +31,7 @@ use MyBeast\Errors\Laravel\Capture\ErrorReporter;
 use MyBeast\Errors\Laravel\Capture\EventSink;
 use MyBeast\Errors\Laravel\Capture\Headroom;
 use MyBeast\Errors\Laravel\Capture\IdentityResolver;
+use MyBeast\Errors\Laravel\Capture\Livewire;
 use MyBeast\Errors\Laravel\Capture\Outbox;
 use MyBeast\Errors\Laravel\Capture\Scrubber;
 use MyBeast\Errors\Laravel\Capture\Spool;
@@ -400,6 +402,55 @@ final class ErrorsServiceProvider extends ServiceProvider
         }
     }
 
+    /**
+     * What the app sent out before an error: calls to other services (the host and a scrubbed path, the status, how
+     * long - never a body, a header or a query's values), e-mails and notifications by their class (never a subject
+     * or a recipient), jobs it queued. Often the cause stands right there: "POST api.example.com/emails → 429".
+     * By their names, so the SDK needs none of those packages itself.
+     *
+     * @param  \Closure(): Breadcrumbs  $crumbs
+     */
+    private function bootOutgoingBreadcrumbs(\Closure $crumbs): void
+    {
+        $own = (string) parse_url((string) config('mybeast-errors.url'), PHP_URL_HOST);
+        $call = function (object $event, ?int $status, ?float $seconds) use ($crumbs, $own): void {
+            try {
+                $url = (string) $event->request->url();
+                $host = (string) parse_url($url, PHP_URL_HOST);
+
+                if ($host === '' || $host === $own) {
+                    return;
+                }
+
+                $crumbs()->add('call', $event->request->method().' '.$host.Scrubber::url($url), array_filter(['status' => $status ?? 0, 'ms' => $seconds === null ? null : round($seconds * 1000, 1)], fn (mixed $value): bool => $value !== null));
+            } catch (Throwable) {
+                // A step that cannot be read is left out.
+            }
+        };
+
+        Event::listen(ResponseReceived::class, fn (ResponseReceived $event) => $call($event, $event->response->status(), $event->response->transferStats?->getTransferTime()));
+        Event::listen(ConnectionFailed::class, fn (ConnectionFailed $event) => $call($event, null, null));
+
+        Event::listen('Illuminate\Mail\Events\MessageSent', function (object $event) use ($crumbs): void {
+            $class = $event->data['__laravel_mailable'] ?? $event->data['__laravel_notification'] ?? null;
+            $crumbs()->add('mail', is_string($class) ? 'Sent '.class_basename($class) : 'Sent an e-mail', scrub: false);
+        });
+
+        Event::listen(['Illuminate\Notifications\Events\NotificationSent', 'Illuminate\Notifications\Events\NotificationFailed'], function (object $event) use ($crumbs): void {
+            $failed = str_ends_with($event::class, 'NotificationFailed');
+            $crumbs()->add('notification', ($failed ? 'Could not send ' : 'Sent ').class_basename($event->notification).' by '.(is_string($event->channel) ? class_basename($event->channel) : 'a channel'), scrub: false);
+        });
+
+        Event::listen('Illuminate\Queue\Events\JobQueued', function (object $event) use ($crumbs): void {
+            try {
+                $name = is_object($event->job) ? $event->job::class : (is_string($event->job) ? $event->job : 'a job');
+                $crumbs()->add('queue', 'Queued '.$name, scrub: false);
+            } catch (Throwable) {
+                // Left out.
+            }
+        });
+    }
+
     /** What happened just before an error - the last queries, log lines and steps. */
     private function bootBreadcrumbs(): void
     {
@@ -429,11 +480,32 @@ final class ErrorsServiceProvider extends ServiceProvider
         });
 
         Event::listen(RouteMatched::class, function (RouteMatched $event) use ($crumbs): void {
+            // Every Livewire page shares one route: what ran is the component and its method (Capture\Livewire).
+            $livewire = Livewire::called($event->request);
+
+            if ($livewire !== null) {
+                $crumbs()->setTransaction(Livewire::name($event->request));
+                $crumbs()->setContext('livewire', $livewire);
+                $crumbs()->add('livewire', $livewire['component'].($livewire['method'] !== null ? '::'.$livewire['method'] : '').($livewire['more'] > 0 ? ' and '.$livewire['more'].' more' : ''));
+
+                return;
+            }
+
             $crumbs()->setTransaction($event->route->getName() ?? $event->route->uri());
             $crumbs()->add('http', $event->request->method().' /'.ltrim($event->route->uri(), '/'));
         });
 
+        $this->bootOutgoingBreadcrumbs($crumbs);
+
         Event::listen(JobProcessing::class, function (JobProcessing $event) use ($crumbs): void {
+            // On the sync queue a job runs inside what queued it: it is one of that request's steps, and wiping the
+            // trail here took the request's own steps - and its tags - away for the rest of it.
+            if ($event->job instanceof SyncJob) {
+                $crumbs()->add('queue', 'Ran '.$event->job->resolveName().' in place', scrub: false);
+
+                return;
+            }
+
             // Workers live long: each job starts with a clean trail.
             $crumbs()->reset();
             $crumbs()->setTransaction('job '.$event->job->resolveName());

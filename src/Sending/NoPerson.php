@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyBeast\Errors\Laravel\Sending;
 
+use MyBeast\Errors\Laravel\Capture\ErrorReporter;
 use MyBeast\Errors\Laravel\Capture\Scrubber;
 
 /**
@@ -12,6 +13,10 @@ use MyBeast\Errors\Laravel\Capture\Scrubber;
  * release - and nothing that leads to someone. The whole report is in the record at home.
  *
  * Stack frames stay as they are: a script's address with its line and column is the code's, not the person's.
+ *
+ * What the app's own code added to a report (Errors::tag, context, breadcrumb, fingerprint) goes by the same rule as
+ * a text: its ids out, numbers of three digits or more among them. A name in plain words is found by no rule - the
+ * app's code must not put one there.
  */
 final class NoPerson
 {
@@ -28,6 +33,10 @@ final class NoPerson
      */
     public static function event(array $event): array
     {
+        // Someone was named: say that it is kept back, as a page's report does (report()), so the service does not
+        // count the event as nobody's.
+        $someone = ($event['subject'] ?? null) !== null || ($event['account'] ?? null) !== null;
+
         $event['subject'] = null;
         $event['account'] = null;
         // It leads to the request's log lines, which stay at home too.
@@ -51,6 +60,11 @@ final class NoPerson
             }
         }
 
+        // The host's own grouping keeps its shape: the same parts make the same issue, with no id in them.
+        if (is_array($event['fingerprint'] ?? null)) {
+            $event['fingerprint'] = array_values(array_map(static fn (mixed $part): mixed => self::facts($part), $event['fingerprint']));
+        }
+
         if (is_array($event['context'] ?? null)) {
             unset($event['context']['recording']);
 
@@ -58,14 +72,49 @@ final class NoPerson
                 if (is_array($crumb) && is_string($crumb['message'] ?? null)) {
                     $event['context']['breadcrumbs'][$i]['message'] = self::text($crumb['message']);
                 }
+
+                // A step of the app's own (Errors::breadcrumb) carries the app's own facts; the SDK's steps carry
+                // a time, a status, a level, which stay.
+                if (is_array($crumb) && ($crumb['category'] ?? null) === 'note' && is_array($crumb['data'] ?? null)) {
+                    $event['context']['breadcrumbs'][$i]['data'] = self::facts($crumb['data']);
+                }
             }
 
             if (is_string($event['context']['tags']['transaction'] ?? null)) {
                 $event['context']['tags']['transaction'] = self::text($event['context']['tags']['transaction']);
             }
+
+            // The SDK's own tags say what ran and where (a release, a route's name); every other is the host's.
+            foreach ((array) ($event['context']['tags'] ?? []) as $name => $value) {
+                if (! in_array($name, ErrorReporter::OWN_TAGS, true)) {
+                    $event['context']['tags'][$name] = self::facts($value);
+                }
+            }
+
+            if (is_array($event['context']['contexts'] ?? null)) {
+                $event['context']['contexts'] = self::facts($event['context']['contexts']);
+            }
+
+            if ($someone) {
+                $event['context']['tags'] = [...(array) ($event['context']['tags'] ?? []), 'person' => self::WITHHELD];
+            }
         }
 
         return $event;
+    }
+
+    /**
+     * What the app's own code said, with its ids out: a text as text() leaves it, a number of three digits or more
+     * as "[n]", and the same for each value of a list or a map of them. Names of facts stay: they are the code's.
+     */
+    public static function facts(mixed $value): mixed
+    {
+        return match (true) {
+            is_string($value) => self::text($value),
+            is_int($value) || is_float($value) => preg_match('/\d{3,}/', (string) $value) === 1 ? '[n]' : $value,
+            is_array($value) => array_map(static fn (mixed $inner): mixed => self::facts($inner), $value),
+            default => $value,
+        };
     }
 
     /**

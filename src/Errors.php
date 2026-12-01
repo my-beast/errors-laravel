@@ -10,6 +10,7 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use MyBeast\Errors\Laravel\Capture\Breadcrumbs;
 use MyBeast\Errors\Laravel\Capture\Contract;
 use MyBeast\Errors\Laravel\Capture\ErrorReporter;
 use MyBeast\Errors\Laravel\Capture\EventSink;
@@ -141,11 +142,83 @@ final class Errors
         return $this->signer() !== null;
     }
 
-    public function capture(Throwable $e): void
+    /**
+     * An exception the host caught and reports itself - what Laravel's `report()` does for the ones it did not.
+     *
+     * @param  'warning'|'error'|'fatal'|null  $level  default: error
+     * @param  array<string, string|int|float|bool>  $tags  for this event alone
+     * @param  list<string>|null  $fingerprint  the host's own grouping for it, instead of the service's
+     */
+    public function capture(Throwable $e, ?string $level = null, array $tags = [], ?array $fingerprint = null): void
     {
         if ($this->capturing()) {
-            $this->app->make(ErrorReporter::class)->capture($e);
+            $this->app->make(ErrorReporter::class)->capture($e, $level, $tags, $fingerprint);
         }
+    }
+
+    /**
+     * Something worth an issue that is no exception: "the feed came back empty", "a payout was retried 3 times".
+     * Grouped by where it was said and what it says.
+     *
+     * @param  'warning'|'error'|'fatal'  $level
+     * @param  array<string, string|int|float|bool>  $tags
+     * @param  list<string>|null  $fingerprint
+     */
+    public function message(string $text, string $level = 'warning', array $tags = [], ?array $fingerprint = null): void
+    {
+        if ($this->capturing()) {
+            $this->app->make(ErrorReporter::class)->message($text, $level, $tags, $fingerprint);
+        }
+    }
+
+    /**
+     * A fact about this request or job to tell its errors apart by: `Errors::tag('region', 'eu')`. On every event it
+     * reports from here on; a job starts without the tags of the request that queued it. Never a person - who it was
+     * is identifyUsing()'s. A name is a lower-case word of up to 32 characters (letters, digits, . _ -).
+     */
+    public function tag(string $name, string|int|float|bool|null $value): void
+    {
+        $this->app->make(Breadcrumbs::class)->tag($name, $value);
+    }
+
+    /** @param  array<string, string|int|float|bool|null>  $tags */
+    public function tags(array $tags): void
+    {
+        foreach ($tags as $name => $value) {
+            $this->tag((string) $name, $value);
+        }
+    }
+
+    /**
+     * The app's own facts about the moment, under a name: `Errors::context('import', ['file' => 'feed.xml', 'row' => 412])`.
+     * Shown on the event; scrubbed as text is, kept small. Null takes the name away.
+     *
+     * @param  array<array-key, mixed>|null  $facts
+     */
+    public function context(string $name, ?array $facts): void
+    {
+        $this->app->make(Breadcrumbs::class)->describe($name, $facts);
+    }
+
+    /**
+     * A step of the app's own among the ones before an error: "Chose the yearly plan".
+     *
+     * @param  array<string, string|int|float|bool|null>  $data
+     */
+    public function breadcrumb(string $message, array $data = []): void
+    {
+        $this->app->make(Breadcrumbs::class)->add('note', $message, array_filter($data, fn (mixed $value): bool => is_scalar($value) || $value === null));
+    }
+
+    /**
+     * The host's own grouping for whatever this request or job reports from here on: every event with the same parts
+     * is one issue. Null: the service's again.
+     */
+    public function fingerprint(?string ...$parts): void
+    {
+        $parts = array_values(array_filter($parts, fn (?string $part): bool => $part !== null));
+
+        $this->app->make(Breadcrumbs::class)->setFingerprint($parts === [] ? null : $parts);
     }
 
     /** The reference of the last error captured in this request ("7F3A9C21"), for the page that says sorry. */
@@ -228,17 +301,23 @@ final class Errors
         }
     }
 
-    /** Where the hourly check-in remembers its last one: beside the spool. */
+    /**
+     * Whether a check-in is due: an hour after the last, and at once when the release is another than the one that
+     * last checked in - so the service hears a new release within its first request, and can say whether it is clean.
+     * Remembered beside the spool, with the release it was for.
+     */
     public function checkInDue(): bool
     {
         $marker = rtrim((string) ($this->config['spool_path'] ?? ''), '/').'/.checkin';
+        $release = (string) Capture\Release::current($this->config['release'] ?? null, $this->app->basePath());
+        clearstatcache(true, $marker);
 
-        if (is_file($marker) && filemtime($marker) > time() - 3600) {
+        if (is_file($marker) && filemtime($marker) > time() - 3600 && trim((string) @file_get_contents($marker)) === $release) {
             return false;
         }
 
         @mkdir(dirname($marker), 0775, true);
-        @touch($marker);
+        @file_put_contents($marker, $release);
 
         return true;
     }

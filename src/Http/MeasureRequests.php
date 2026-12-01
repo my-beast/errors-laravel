@@ -7,6 +7,7 @@ namespace MyBeast\Errors\Laravel\Http;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use MyBeast\Errors\Laravel\Capture\Livewire;
 use MyBeast\Errors\Laravel\Performance\Recorder;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -53,11 +54,15 @@ final readonly class MeasureRequests
         return is_numeric($at) && (float) $at <= $now && (float) $at > $now - 3600 ? (float) $at : $now;
     }
 
-    /** "GET /posts/{post}": the method and the route's template. Null when no route answered (a 404 is not a page). */
+    /**
+     * "GET /posts/{post}": the method and the route's template. Null when no route answered (a 404 is not a page).
+     * A Livewire call is named by its component and method ("LIVEWIRE admin.orders-table delete"): by its route every
+     * Livewire page, a whole back office, would be one line.
+     */
     private static function name(Request $request): ?string
     {
         $route = $request->route();
 
-        return $route instanceof Route ? $request->method().' /'.ltrim($route->uri(), '/') : null;
+        return $route instanceof Route ? (Livewire::operation($request) ?? $request->method().' /'.ltrim($route->uri(), '/')) : null;
     }
 }
