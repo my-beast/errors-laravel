@@ -68,6 +68,23 @@ final readonly class ServiceClient
     }
 
     /**
+     * What the scheduler ran and what its schedule holds, to POST /v1/tasks, gzip (schemas/v1/task-report.schema.json);
+     * answered like errors, per run.
+     *
+     * @param  array<string, mixed>  $report
+     * @return array{accepted: int, duplicates: int, refused: list<array{id: ?string, reason: string}>}
+     */
+    public function sendTasks(array $report, int $timeout): array
+    {
+        $body = (string) gzencode((string) json_encode($report, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+
+        return $this->call(fn (PendingRequest $http) => $http
+            ->withHeaders(['Content-Encoding' => 'gzip'])
+            ->withBody($body, 'application/json')
+            ->post($this->url.'/v1/tasks'), $timeout);
+    }
+
+    /**
      * POST /v1/checkins (schemas/v1/checkin.schema.json): this host can reach the service. It answers who it heard,
      * {"heard": true, "project": slug, "environment": name}.
      *

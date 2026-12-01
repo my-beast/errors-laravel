@@ -22,22 +22,48 @@ final class Spool
     /** @param  array<string, mixed>  $event */
     public function write(array $event): bool
     {
+        return $this->put($event) !== null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $event
+     * @return string|null the file it waits in, or null when it could not be kept
+     */
+    public function put(array $event): ?string
+    {
         if (! is_dir($this->directory) && ! @mkdir($this->directory, 0750, true) && ! is_dir($this->directory)) {
-            return false;
+            return null;
         }
 
         if ($this->count() >= self::MAX_FILES) {
-            return false;
+            return null;
         }
 
         $name = $this->directory.'/'.Str::ulid().'.json';
-        $tmp = $name.'.tmp';
+
+        return $this->store($name, $event) ? $name : null;
+    }
+
+    /**
+     * What waits in a file, written again - while it still waits: a file a flush has taken is gone, and stays gone.
+     *
+     * @param  array<string, mixed>  $event
+     */
+    public function replace(string $file, array $event): bool
+    {
+        return dirname($file) === $this->directory && str_ends_with($file, '.json') && is_file($file) && $this->store($file, $event);
+    }
+
+    /** @param  array<string, mixed>  $event */
+    private function store(string $file, array $event): bool
+    {
+        $tmp = $file.'.tmp';
 
         if (@file_put_contents($tmp, json_encode($event, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)) === false) {
             return false;
         }
 
-        return @rename($tmp, $name);
+        return @rename($tmp, $file);
     }
 
     /** A line kept beside the events, never sent as one (`.<name>`): what the flusher has said already. */

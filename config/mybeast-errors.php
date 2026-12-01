@@ -126,6 +126,17 @@ return [
     // mybeast:errors-release uploads these: the browser bundle's private source maps (Vite `sourcemap: 'hidden'`, moved out
     // of public/ after the build) and the fonts a page uses (globs; a leftover of the joint Recorder - replay now
     // belongs to Sessions, services.my-beast.com/sessions, so this moves there).
+    /*
+     * Scheduled tasks, watched by themselves: each run of a task on Laravel's scheduler - when it started, how long
+     * it took, how it ended - and the schedule itself (each task's command, cron line and time zone) go to the
+     * service, which says so when a task did not run, failed, or keeps being skipped. No names of people, nothing
+     * a task printed. On while errors are sent; false: the scheduler is not watched.
+     */
+    'tasks' => [
+        'enabled' => (bool) env('MYBEAST_ERRORS_TASKS', true),
+        'spool_path' => env('MYBEAST_ERRORS_TASKS_SPOOL_PATH', storage_path('app/private/mybeast-errors-tasks')),
+    ],
+
     'sourcemaps_path' => env('MYBEAST_ERRORS_SOURCEMAPS_PATH', storage_path('app/private/sourcemaps')),
     'fonts' => [],
 ];

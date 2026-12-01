@@ -1,0 +1,175 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "mybeast-errors:schemas/v1/task-report.schema.json",
+    "title": "Scheduled tasks, v1 (server SDKs)",
+    "description": "What a host's scheduler ran: POST /v1/tasks with this body (gzip with Content-Encoding: gzip), Authorization: Bearer <server secret>. Sent by the SDK's own minutely flush, when a run ended since the last one or the schedule changed. Answered 202 {\"accepted\": n, \"duplicates\": n, \"refused\": [{\"id\": <run id>, \"reason\": <words>}]}; a refused run never fits and is not sent again. The service works out from each task's cron line when it is due next, and says so when it did not run.",
+    "type": "object",
+    "required": [
+        "environment"
+    ],
+    "additionalProperties": false,
+    "properties": {
+        "environment": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,32}$"
+        },
+        "release": {
+            "type": [
+                "string",
+                "null"
+            ],
+            "maxLength": 64
+        },
+        "host": {
+            "type": [
+                "string",
+                "null"
+            ],
+            "maxLength": 64,
+            "description": "Which server's scheduler says so (its host name): shown beside a task, never used to tell tasks apart."
+        },
+        "schedule": {
+            "type": [
+                "array",
+                "null"
+            ],
+            "maxItems": 500,
+            "description": "The whole schedule as this host has it: sent when it changed, and once an hour. A task the service knows there that is not in it has left the schedule, and is no longer expected. Left out (or null): unchanged.",
+            "items": {
+                "type": "object",
+                "required": [
+                    "key",
+                    "name",
+                    "cron"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "key": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{16}$",
+                        "description": "What tells a task from the others on this schedule: the first 16 hex of the SHA-256 of its name, its cron line and its time zone."
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255,
+                        "description": "The command as its schedule line names it (\"ops:heartbeat\", \"genres:sync --all\"), the description it was given, or for a closure with none where it is written (\"Closure routes/console.php:42\"). Scrubbed as text is."
+                    },
+                    "cron": {
+                        "type": "string",
+                        "pattern": "^[0-9*,/A-Za-z? #LW-]+( [0-9*,/A-Za-z? #LW-]+){4,5}$",
+                        "maxLength": 100,
+                        "description": "Five fields, or six with seconds first for a task that repeats within the minute."
+                    },
+                    "timezone": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 64,
+                        "description": "The zone its cron line is read in (an IANA name); null: UTC."
+                    },
+                    "background": {
+                        "type": "boolean",
+                        "default": false
+                    },
+                    "overlapping": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "false: a run is skipped while the one before it still goes (withoutOverlapping)."
+                    }
+                }
+            }
+        },
+        "runs": {
+            "type": [
+                "array",
+                "null"
+            ],
+            "maxItems": 200,
+            "items": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "key",
+                    "name",
+                    "cron",
+                    "started_at",
+                    "outcome"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "pattern": "^[0-9a-fA-F-]{36}$"
+                    },
+                    "key": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{16}$"
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                    },
+                    "cron": {
+                        "type": "string",
+                        "pattern": "^[0-9*,/A-Za-z? #LW-]+( [0-9*,/A-Za-z? #LW-]+){4,5}$",
+                        "maxLength": 100
+                    },
+                    "timezone": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 64
+                    },
+                    "started_at": {
+                        "type": "string",
+                        "description": "ISO 8601 with milliseconds and offset. A future one is placed at now; one older than a week is refused."
+                    },
+                    "duration_ms": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "minimum": 0,
+                        "description": "Null for a task run in the background (its end is another process's) and for one that was skipped."
+                    },
+                    "outcome": {
+                        "enum": [
+                            "ok",
+                            "failed",
+                            "skipped"
+                        ],
+                        "description": "`skipped`: it was due and did not run - the run before it was still going (withoutOverlapping), or a condition of its own said no."
+                    },
+                    "exit_code": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "error": {
+                        "type": [
+                            "object",
+                            "null"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "class": {
+                                "type": "string",
+                                "maxLength": 255
+                            },
+                            "message": {
+                                "type": "string",
+                                "maxLength": 500
+                            }
+                        }
+                    }
+                },
+                "description": "One run of a task. Its key, name, cron line and zone are the task's own, as in `schedule`: a run says them again, so the service knows a task it was never told of."
+            }
+        }
+    }
+}

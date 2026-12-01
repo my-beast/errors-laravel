@@ -6,6 +6,11 @@ namespace MyBeast\Errors\Laravel;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Console\Events\ScheduledTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskSkipped;
+use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -48,10 +53,12 @@ use MyBeast\Errors\Laravel\Receive\Inbox;
 use MyBeast\Errors\Laravel\Receive\Receiving;
 use MyBeast\Errors\Laravel\Sending\Record;
 use MyBeast\Errors\Laravel\Sending\Sends;
+use MyBeast\Errors\Laravel\Tasks\TaskRecorder;
 use MyBeast\Errors\Laravel\Transport\CatchUp;
 use MyBeast\Errors\Laravel\Transport\Flusher;
 use MyBeast\Errors\Laravel\Transport\ReceivedFlusher;
 use MyBeast\Errors\Laravel\Transport\ServiceClient;
+use MyBeast\Errors\Laravel\Transport\TaskFlusher;
 use MyBeast\Errors\Laravel\Transport\TransactionFlusher;
 use Throwable;
 use WeakReference;
@@ -135,6 +142,21 @@ final class ErrorsServiceProvider extends ServiceProvider
             (int) ($config()['catch_up_seconds'] ?? 15),
         ));
 
+        // What the scheduler ran waits in a spool of its own too (Tasks\TaskRecorder).
+        $taskSpool = fn (): Spool => new Spool((string) ($config()['tasks']['spool_path'] ?? storage_path('app/private/mybeast-errors-tasks')));
+        $watching = fn ($app): bool => $app->make(Errors::class)->sending() && (($config()['tasks']['enabled'] ?? true) === true);
+        $zone = fn (): ?string => ($name = $this->app['config']->get('app.schedule_timezone') ?? $this->app['config']->get('app.timezone')) && is_string($name) ? $name : null;
+        $this->app->singleton(TaskRecorder::class, fn ($app): TaskRecorder => new TaskRecorder($taskSpool(), $app->basePath(), $zone()));
+        $this->app->singleton(TaskFlusher::class, fn ($app): TaskFlusher => new TaskFlusher(
+            $taskSpool(),
+            $watching($app) ? new ServiceClient(rtrim((string) $config()['url'], '/'), (string) $config()['secret']) : null,
+            $app->make(Errors::class)->environment(),
+            Capture\Release::current($config()['release'] ?? null, $app->basePath()),
+            $app->basePath(),
+            $zone(),
+            (string) $app->environment(),
+        ));
+
         // Performance samples wait in a spool of their own: errors never queue behind them.
         $performanceSpool = fn (): Spool => new Spool((string) ($config()['performance']['spool_path'] ?? storage_path('app/private/mybeast-errors-performance')));
         $this->app->singleton(Recorder::class, fn ($app): Recorder => new Recorder($performanceSpool(), $config(), $app->basePath()));
@@ -199,6 +221,25 @@ final class ErrorsServiceProvider extends ServiceProvider
         if ($this->app->make(Errors::class)->measuring()) {
             $this->bootPerformance();
         }
+
+        if ((config('mybeast-errors.tasks.enabled') ?? true) === true) {
+            $this->bootTasks();
+        }
+    }
+
+    /**
+     * The scheduler's tasks, watched by themselves: each run is noted as the scheduler says it (Tasks\TaskRecorder),
+     * and the minutely flush sends the runs and the schedule. Nothing is added to the host's schedule lines.
+     */
+    private function bootTasks(): void
+    {
+        $recorder = fn (): TaskRecorder => $this->app->make(TaskRecorder::class);
+
+        Event::listen(ScheduledTaskStarting::class, fn (ScheduledTaskStarting $event) => $recorder()->starting($event));
+        Event::listen(ScheduledTaskFinished::class, fn (ScheduledTaskFinished $event) => $recorder()->finished($event));
+        Event::listen(ScheduledTaskFailed::class, fn (ScheduledTaskFailed $event) => $recorder()->failed($event));
+        Event::listen(ScheduledTaskSkipped::class, fn (ScheduledTaskSkipped $event) => $recorder()->skipped($event));
+        Event::listen(ScheduledBackgroundTaskFinished::class, fn (ScheduledBackgroundTaskFinished $event) => $recorder()->backgroundFinished($event));
     }
 
     /** A route matched, or this is no console at all (runningInConsole() alone is true for a test's requests too). */

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace MyBeast\Errors\Laravel\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Log;
 use MyBeast\Errors\Laravel\Errors;
 use MyBeast\Errors\Laravel\Transport\CatchUp;
+use MyBeast\Errors\Laravel\Transport\TaskFlusher;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
 
 /**
@@ -21,7 +23,7 @@ final class FlushCommand extends Command
 
     protected $description = 'Send the captured errors that wait in the spool to My Beast Errors';
 
-    public function handle(Errors $errors, CatchUp $catchUp): int
+    public function handle(Errors $errors, CatchUp $catchUp, TaskFlusher $tasks, Schedule $schedule): int
     {
         if (! $errors->capturing()) {
             $this->line('My Beast errors is off (no URL or server secret): nothing to send.');
@@ -55,6 +57,13 @@ final class FlushCommand extends Command
 
         if ($errors->measuring()) {
             $this->info('Sent '.$errors->flushTransactions().' performance sample(s).');
+        }
+
+        // What the scheduler ran since the last minute - and, from the scheduler's own flush, what its schedule holds.
+        $runs = $tasks->flush($scheduled ? $schedule : null);
+
+        if ($runs > 0) {
+            $this->info('Sent '.$runs.' scheduled task run(s).');
         }
 
         return self::SUCCESS;
