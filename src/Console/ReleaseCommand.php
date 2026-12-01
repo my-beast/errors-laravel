@@ -7,6 +7,7 @@ namespace MyBeast\Errors\Laravel\Console;
 use Illuminate\Console\Command;
 use MyBeast\Errors\Laravel\Capture\Release;
 use MyBeast\Errors\Laravel\Errors;
+use MyBeast\Errors\Laravel\Sending\Sends;
 use MyBeast\Errors\Laravel\Transport\ServiceClient;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
 use Symfony\Component\Finder\Finder;
@@ -29,8 +30,10 @@ final class ReleaseCommand extends Command
     {
         $config = (array) config('mybeast-errors');
 
-        if (! $errors->capturing()) {
-            $this->error('My Beast errors is off: set MYBEAST_ERRORS_URL and MYBEAST_ERRORS_SECRET.');
+        if (! $errors->sending()) {
+            $this->error($errors->sends() === Sends::NOTHING
+                ? 'My Beast errors sends nothing from here (MYBEAST_ERRORS_SENDS=nothing): no release is uploaded.'
+                : 'My Beast errors is off: set MYBEAST_ERRORS_URL and MYBEAST_ERRORS_SECRET.');
 
             return self::FAILURE;
         }

@@ -21,10 +21,13 @@ final readonly class Flusher
         private ?ServiceClient $client,
     ) {}
 
-    /** After a response or a job: only when this process captured something. */
+    /**
+     * After a response or a job: only when this process captured something, and not within a minute of a send that
+     * got no answer (Away) - the minutely run tries then.
+     */
     public function flushIfPending(): void
     {
-        if ($this->sink->pending()) {
+        if ($this->sink->pending() && ! Away::holds($this->spool)) {
             $this->flush(timeout: 3, maxBatches: 2);
         }
     }
@@ -42,10 +45,13 @@ final readonly class Flusher
             try {
                 $result = $client->sendErrors($events, $timeout);
             } catch (TransportFailed $e) {
+                Away::start($this->spool);
                 Log::warning('My Beast errors: errors wait in the spool', ['reason' => $e->getMessage()]);
 
                 return false;
             }
+
+            Away::end($this->spool);
 
             foreach ($limit->sort($result['refused'] ?? [], ($result['accepted'] ?? 0) + ($result['duplicates'] ?? 0)) as $refused) {
                 Log::warning('My Beast errors: the service refused an error event', is_array($refused) ? $refused : []);

@@ -8,6 +8,7 @@ use Closure;
 use Composer\InstalledVersions;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use MyBeast\Errors\Laravel\Capture\Contract;
 use MyBeast\Errors\Laravel\Capture\ErrorReporter;
@@ -15,11 +16,16 @@ use MyBeast\Errors\Laravel\Capture\EventSink;
 use MyBeast\Errors\Laravel\Capture\Identity;
 use MyBeast\Errors\Laravel\Capture\IdentityResolver;
 use MyBeast\Errors\Laravel\Capture\Scrubber;
+use MyBeast\Errors\Laravel\Receive\Receiving;
+use MyBeast\Errors\Laravel\Sending\Record;
+use MyBeast\Errors\Laravel\Sending\Sends;
 use MyBeast\Errors\Laravel\Testing\FakeSink;
 use MyBeast\Errors\Laravel\Tokens\ClientTokenClaims;
 use MyBeast\Errors\Laravel\Tokens\SigningKey;
+use MyBeast\Errors\Laravel\Tokens\TokenReader;
 use MyBeast\Errors\Laravel\Tokens\TokenSigner;
 use MyBeast\Errors\Laravel\Transport\Flusher;
+use MyBeast\Errors\Laravel\Transport\ReceivedFlusher;
 use MyBeast\Errors\Laravel\Transport\ServiceClient;
 use MyBeast\Errors\Laravel\Transport\TransactionFlusher;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
@@ -30,12 +36,15 @@ use Throwable;
  *
  * Off while the config is incomplete or malformed (or MYBEAST_ERRORS_ENABLED=false): capture() keeps nothing,
  * clientConfig() returns null - a host without the service, or with a typo in .env, keeps working.
+ *
+ * What leaves this server is a setting (MYBEAST_ERRORS_SENDS: full, no_person, nothing), and the pages may send their
+ * errors to this app instead of the service (MYBEAST_ERRORS_RECEIVE): README, "Receive at your own address".
  */
 final class Errors
 {
-    private const PUBLIC_KEY = '/^pk_[a-z0-9]{24}$/';
+    public const PUBLIC_KEY = '/^pk_[a-z0-9]{24}$/';
 
-    private const SERVER_SECRET = '/^sk_[a-z0-9]{16}\.[A-Za-z0-9_-]{20,}$/';
+    public const SERVER_SECRET = '/^sk_[a-z0-9]{16}\.[A-Za-z0-9_-]{20,}$/';
 
     /** A person's or an account's id as the service takes it (schemas/v1: `subject`, `account`, `sub`, `acct`). */
     private const ID = '/^[A-Za-z0-9._:-]{1,64}$/';
@@ -46,16 +55,75 @@ final class Errors
 
     private bool $faked = false;
 
+    private bool $saidSends = false;
+
     /** @param  array<string, mixed>  $config  config('mybeast-errors') */
     public function __construct(
         private readonly Application $app,
         private readonly array $config,
     ) {}
 
-    /** Errors are captured and sent: on, with the service's URL and this server's secret. */
+    /**
+     * Errors are captured: on, and either sent to the service (its URL and this server's secret) or, with
+     * MYBEAST_ERRORS_SENDS=nothing, kept in the record at home alone.
+     */
     public function capturing(): bool
     {
-        return $this->faked || ($this->on() && preg_match(self::SERVER_SECRET, (string) ($this->config['secret'] ?? '')) === 1);
+        if ($this->faked) {
+            return true;
+        }
+
+        if (! $this->switchedOn()) {
+            return false;
+        }
+
+        return match ($this->sends()) {
+            Sends::NOTHING => $this->app->make(Record::class)->kept(),
+            null => false,
+            default => $this->canSend(),
+        };
+    }
+
+    /** Reports leave for the service: captured, with its URL and this server's secret, under a setting that lets them. */
+    public function sending(): bool
+    {
+        return ! $this->faked && $this->canSend();
+    }
+
+    /**
+     * What goes on to the service: Sends::FULL, NO_PERSON or NOTHING. Null for a word that is none of them, and the
+     * SDK is then off - a typo must not send -, said once in the log.
+     */
+    public function sends(): ?string
+    {
+        $sends = Sends::read($this->config['sends'] ?? null);
+
+        if ($sends === null && ! $this->saidSends) {
+            $this->saidSends = true;
+            Log::warning('My Beast errors: MYBEAST_ERRORS_SENDS is none of full, no_person, nothing - nothing is captured or sent until it is.');
+        }
+
+        return $sends;
+    }
+
+    /** Receiving the pages' errors at this app's own address (MYBEAST_ERRORS_RECEIVE): its settings, and why it is off. */
+    public function receiving(): Receiving
+    {
+        return $this->app->make(Receiving::class);
+    }
+
+    /** Reads the client tokens this app signed, for its own receive route. Null without a signing key: everyone is a guest. */
+    public function tokens(): ?TokenReader
+    {
+        $publicKey = (string) ($this->config['public_key'] ?? '');
+
+        try {
+            return preg_match(self::PUBLIC_KEY, $publicKey) === 1
+                ? new TokenReader(SigningKey::parse((string) ($this->config['signing_key'] ?? '')), $publicKey)
+                : null;
+        } catch (InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**
@@ -64,7 +132,7 @@ final class Errors
      */
     public function measuring(): bool
     {
-        return ! $this->faked && $this->capturing() && (($this->config['performance']['enabled'] ?? false) === true);
+        return $this->sending() && (($this->config['performance']['enabled'] ?? false) === true);
     }
 
     /** Browser pages get a config and a token: on, with the URL, the public key and the signing key. */
@@ -107,10 +175,12 @@ final class Errors
         Scrubber::extend($rule);
     }
 
-    /** Sends what waits in the spool now. @return int how many events went out */
+    /** Sends what waits in the spools now: this server's events, and the pages' it received. @return int how many went out */
     public function flush(): int
     {
-        return $this->capturing() && ! $this->faked ? $this->app->make(Flusher::class)->flush() : 0;
+        return $this->sending()
+            ? $this->app->make(Flusher::class)->flush() + $this->app->make(ReceivedFlusher::class)->flush()
+            : 0;
     }
 
     /**
@@ -199,7 +269,7 @@ final class Errors
     {
         $signer = $this->signer();
 
-        if ($signer === null) {
+        if ($signer === null || $this->pageUrl() === null) {
             return null;
         }
 
@@ -224,7 +294,7 @@ final class Errors
         );
 
         return [
-            'url' => rtrim((string) $this->config['url'], '/'),
+            'url' => $this->pageUrl(),
             'key' => (string) $this->config['public_key'],
             'env' => $this->environment(),
             'release' => Capture\Release::current($this->config['release'] ?? null, $this->app->basePath()),
@@ -238,12 +308,12 @@ final class Errors
     /** For a guest page: errors only, no token. Null while off. @return array{url: string, key: string, env: string, release: ?string}|null */
     public function guestConfig(): ?array
     {
-        if (! $this->on() || preg_match(self::PUBLIC_KEY, (string) ($this->config['public_key'] ?? '')) !== 1) {
+        if ($this->pageUrl() === null || preg_match(self::PUBLIC_KEY, (string) ($this->config['public_key'] ?? '')) !== 1) {
             return null;
         }
 
         return [
-            'url' => rtrim((string) $this->config['url'], '/'),
+            'url' => $this->pageUrl(),
             'key' => (string) $this->config['public_key'],
             'env' => $this->environment(),
             'release' => Capture\Release::current($this->config['release'] ?? null, $this->app->basePath()),
@@ -280,10 +350,40 @@ final class Errors
         return Contract::environment($this->config['environment'] ?? 'production');
     }
 
+    private function switchedOn(): bool
+    {
+        return ($this->config['enabled'] ?? true) === true;
+    }
+
+    /** On, with the service's address. */
     private function on(): bool
     {
-        return ($this->config['enabled'] ?? true) === true
+        return $this->switchedOn()
             && filter_var((string) ($this->config['url'] ?? ''), FILTER_VALIDATE_URL) !== false;
+    }
+
+    /** The service can be sent to, and the setting lets a report leave. */
+    private function canSend(): bool
+    {
+        return $this->on()
+            && in_array($this->sends(), [Sends::FULL, Sends::NO_PERSON], true)
+            && preg_match(self::SERVER_SECRET, (string) ($this->config['secret'] ?? '')) === 1;
+    }
+
+    /**
+     * Where a page sends its errors: this app's own receive route when receiving is on, else the service. Null when
+     * it may send nowhere - off, or receiving asked for and not on: a page must never fall back to the service then,
+     * past the very setting that was meant to hold its reports here.
+     */
+    private function pageUrl(): ?string
+    {
+        $receiving = $this->receiving();
+
+        if ($receiving->wanted()) {
+            return $receiving->on() ? rtrim((string) $this->app['url']->to($receiving->path()), '/') : null;
+        }
+
+        return $this->on() ? rtrim((string) $this->config['url'], '/') : null;
     }
 
     /**
@@ -315,13 +415,11 @@ final class Errors
         return is_int($erased) ? $erased : throw new ErasureFailed('The errors service did not say how many it erased.');
     }
 
-    /** The service, asked with the server secret: null while off or without one. */
+    /** The service, asked with the server secret: null while off, without one, or while nothing is sent. */
     private function client(): ?ServiceClient
     {
-        $secret = (string) ($this->config['secret'] ?? '');
-
-        return $this->on() && preg_match(self::SERVER_SECRET, $secret) === 1
-            ? new ServiceClient(rtrim((string) $this->config['url'], '/'), $secret)
+        return $this->canSend()
+            ? new ServiceClient(rtrim((string) $this->config['url'], '/'), (string) $this->config['secret'])
             : null;
     }
 
@@ -340,7 +438,7 @@ final class Errors
         $publicKey = (string) ($this->config['public_key'] ?? '');
         $signingKey = (string) ($this->config['signing_key'] ?? '');
 
-        if (! $this->on() || preg_match(self::PUBLIC_KEY, $publicKey) !== 1 || $signingKey === '') {
+        if (! $this->switchedOn() || $this->pageUrl() === null || preg_match(self::PUBLIC_KEY, $publicKey) !== 1 || $signingKey === '') {
             return null;
         }
 

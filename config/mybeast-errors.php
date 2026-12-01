@@ -52,6 +52,44 @@ return [
     'context_lines' => 5,
 
     /*
+     * What leaves this server (README, "Receive at your own address"):
+     *   full       every report as it is - the same as leaving this unset;
+     *   no_person  without who it happened to: no subject, no account, the route's pattern for the path, ids out
+     *              of every text;
+     *   nothing    no call to the service at all: reports are kept in the record below, and nowhere else.
+     * A word that is none of these switches the SDK off: a typo must not send.
+     */
+    'sends' => env('MYBEAST_ERRORS_SENDS'),
+
+    // The record at home: a log channel (config/logging.php) every report is written to, whole, one line each, before
+    // anything is sent. Name one that stays on this server or in its own cloud, never one that ships its lines
+    // elsewhere. Unset: no record.
+    'record_channel' => env('MYBEAST_ERRORS_RECORD_CHANNEL'),
+
+    /*
+     * Receiving: the pages send their errors to this app, and this server passes them on - so a visitor's address
+     * never reaches the service, and what leaves is this server's to decide. Off until MYBEAST_ERRORS_RECEIVE=true,
+     * and then on only with MYBEAST_ERRORS_SENDS said in so many words and the pages' origins listed; a line left
+     * out keeps it off (the log says which), and the pages then send nothing at all.
+     */
+    'receive' => [
+        'enabled' => (bool) env('MYBEAST_ERRORS_RECEIVE', false),
+
+        // POST {path}/v1/browser-errors. Errors::clientConfig() hands the page this address as its `url`.
+        'path' => env('MYBEAST_ERRORS_RECEIVE_PATH', 'mybeast/errors'),
+
+        // The sites whose pages may send here, comma-separated: https://app.example.com,https://www.example.com
+        'origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('MYBEAST_ERRORS_RECEIVE_ORIGINS', ''))))),
+
+        // Reports a minute: from one address, and in all. Behind a balancer the app must trust its proxy
+        // (TrustProxies), or every visitor shares the balancer's address.
+        'per_minute' => ['address' => 120, 'key' => 6000],
+
+        // Where received reports wait to be passed on.
+        'spool_path' => env('MYBEAST_ERRORS_RECEIVE_SPOOL_PATH', storage_path('app/private/mybeast-errors-received')),
+    ],
+
+    /*
      * Performance (the service's Performance tab): how long requests and queued jobs take, their database queries
      * (shapes - never values), queries run once per row (N+1) and outgoing HTTP calls. Off until
      * MYBEAST_ERRORS_PERFORMANCE=true, and only while errors are sent (URL and server secret). Then a share of the

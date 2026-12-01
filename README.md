@@ -96,6 +96,55 @@ your users have them: `account: (string) auth()->user()->team_id`, `internal: (b
 Unlike the default, `auth()` loads the user when nothing has yet: one query, and if that fails too (the error may be
 the database's), the event goes without them.
 
+## Receive at your own address
+
+By default a page sends its errors straight to My Beast, and your server sends its own. Three settings change what
+leaves your server and how. All are off until you write them.
+
+```dotenv
+MYBEAST_ERRORS_SENDS=full                 # or no_person, or nothing
+MYBEAST_ERRORS_RECORD_CHANNEL=stderr      # a log channel of yours: every report, whole, before anything is sent
+MYBEAST_ERRORS_RECEIVE=true               # the pages send to this app, and this server passes on
+MYBEAST_ERRORS_RECEIVE_ORIGINS=https://app.example.com,https://www.example.com
+```
+
+**What leaves** (`MYBEAST_ERRORS_SENDS`):
+
+| | Your server sends |
+|---|---|
+| `full` | Every report as it is. The same as leaving the line out. |
+| `no_person` | What broke, without who it happened to: no `subject`, no `account`, no request id, the route's pattern for the path (`/leases/{lease}`), and every id out of every text ("Lease [n] of user [n] is gone"). Stack frames stay. |
+| `nothing` | No call to My Beast at all, the hourly check-in included. Reports are kept in the record and nowhere else, so this needs `MYBEAST_ERRORS_RECORD_CHANNEL`. |
+
+A word that is none of the three switches the SDK off and says so in the log: a typo must not send.
+
+**The record** (`MYBEAST_ERRORS_RECORD_CHANNEL`) is a channel from your `config/logging.php`. Each report is one line,
+`mybeast.error`, with the whole report as its context, written before the report is stripped or sent. Name a channel
+that stays on your server or in your own cloud. Never one that ships its lines elsewhere: with `mybeast/logs-laravel`
+installed, keep its channel out of this one's stack.
+
+**Receiving** (`MYBEAST_ERRORS_RECEIVE=true`) adds a route, `POST mybeast/errors/v1/browser-errors`, that takes
+exactly what `@mybeast/errors` sends My Beast. `Errors::clientConfig()` and `guestConfig()` then hand the page this
+app's address as its `url`, so a page that takes its config from them needs no change. A page that builds its config
+by hand names `https://<this app>/mybeast/errors` as `url`.
+- The route checks the page's origin against `MYBEAST_ERRORS_RECEIVE_ORIGINS`, the public key, the size and the
+  shape, and answers as My Beast does (202, 403, 413, 400). It reads who it was from the client token with your
+  signing key. A token that doesn't hold makes a guest's report, never a lost one.
+- The report is written to the record, then waits in a spool of its own and is passed on right after the response
+  and every minute, with your server secret. Under `no_person` it is stripped first; under `nothing` it stays in
+  the record.
+- The visitor's address never reaches My Beast. It is read here by the rate limit alone (120 a minute from one
+  address, 6 000 in all). Behind a balancer, trust your proxy (`TrustProxies`), or every visitor shares one address.
+- **Receiving needs `MYBEAST_ERRORS_SENDS` said in so many words.** Asked for and not on (a line left out, no origin
+  listed), the route isn't there, the pages get no config and send nothing, and the log says which line is missing,
+  once an hour. `php artisan mybeast:errors-test` says it at once.
+- **The price:** when this app is down, its pages' errors about that have nowhere to go. Sent straight to My Beast
+  they would arrive.
+
+**While My Beast can't be reached**, reports wait in their spools. After a send that got no answer, a request
+doesn't try again for a minute; the scheduler's `mybeast:errors-flush` still tries every minute. In a container,
+keep `storage/app/private` on a volume that outlives a release, or what waits is lost with the container.
+
 ## Performance: off until you turn it on
 
 ```dotenv

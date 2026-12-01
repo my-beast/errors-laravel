@@ -6,6 +6,7 @@ namespace MyBeast\Errors\Laravel\Console;
 
 use Illuminate\Console\Command;
 use MyBeast\Errors\Laravel\Errors;
+use MyBeast\Errors\Laravel\Sending\Sends;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
 
 /**
@@ -29,9 +30,26 @@ final class TestCommand extends Command
         $this->line('Public key        '.$set('public_key').' (MYBEAST_ERRORS_PUBLIC_KEY) - browser errors');
         $this->line('Signing key       '.$set('signing_key').' (MYBEAST_ERRORS_SIGNING_KEY) - who a browser error hit');
         $this->line('Environment       '.$errors->environment());
+        $this->line('Sends             '.($errors->sends() ?? 'NOT ONE OF full, no_person, nothing').' (MYBEAST_ERRORS_SENDS)');
+        $this->line('Record at home    '.(is_string($config['record_channel'] ?? null) && $config['record_channel'] !== '' ? 'the log channel "'.$config['record_channel'].'"' : 'none').' (MYBEAST_ERRORS_RECORD_CHANNEL)');
+
+        $receiving = $errors->receiving();
+        $this->line('Receiving         '.match (true) {
+            ! $receiving->wanted() => 'off: the pages send to the service (MYBEAST_ERRORS_RECEIVE)',
+            $receiving->on() => 'on: the pages send to '.url($receiving->path()).' - from '.implode(', ', $receiving->origins()),
+            default => 'OFF, and the pages send nothing. '.$receiving->why(),
+        });
+
+        if ($errors->capturing() && ! $errors->sending()) {
+            $this->info('Nothing leaves this server (MYBEAST_ERRORS_SENDS=nothing): reports are written to the record at home. Not even this test is sent.');
+
+            return self::SUCCESS;
+        }
 
         if (! $errors->capturing()) {
-            $this->error('Errors is off here: it needs the URL and a server secret (sk_…). Nothing is sent - not even this test.');
+            $this->error($errors->sends() === Sends::NOTHING
+                ? 'Errors keeps nothing here: MYBEAST_ERRORS_SENDS=nothing needs a record (MYBEAST_ERRORS_RECORD_CHANNEL).'
+                : 'Errors is off here: it needs the URL and a server secret (sk_…). Nothing is sent - not even this test.');
 
             return self::FAILURE;
         }

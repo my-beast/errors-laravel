@@ -27,6 +27,12 @@ final class FlushCommand extends Command
             return self::SUCCESS;
         }
 
+        if (! $errors->sending()) {
+            $this->line('My Beast errors sends nothing (MYBEAST_ERRORS_SENDS=nothing): its reports are in the record at home.');
+
+            return self::SUCCESS;
+        }
+
         $this->info('Sent '.$errors->flush().' error event(s).');
 
         // Once an hour: "this environment can reach Errors" - so silence is not mistaken for health.

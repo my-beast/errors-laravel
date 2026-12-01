@@ -35,6 +35,23 @@ final readonly class ServiceClient
     }
 
     /**
+     * Pages' errors this app received itself, to POST /v1/relayed/browser-errors, gzip
+     * (schemas/v1/relayed-browser-errors.schema.json); answered like errors, per report.
+     *
+     * @param  list<array<string, mixed>>  $reports
+     * @return array{accepted: int, duplicates: int, refused: list<array{event_id: ?string, reason: string}>}
+     */
+    public function sendRelayed(array $reports, int $timeout): array
+    {
+        $body = (string) gzencode((string) json_encode(['reports' => $reports], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+
+        return $this->call(fn (PendingRequest $http) => $http
+            ->withHeaders(['Content-Encoding' => 'gzip'])
+            ->withBody($body, 'application/json')
+            ->post($this->url.'/v1/relayed/browser-errors'), $timeout);
+    }
+
+    /**
      * One batch of performance samples to POST /v1/transactions, gzip; answered like errors, per transaction.
      *
      * @param  list<array<string, mixed>>  $transactions

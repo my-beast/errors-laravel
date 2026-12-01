@@ -1,0 +1,33 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "mybeast-errors:schemas/v1/relayed-browser-errors.schema.json",
+    "title": "Pages' errors passed on by their host, v1",
+    "description": "POST /v1/relayed/browser-errors with the server secret, gzip when it says so: errors the host's own address received from its pages and passes on. The secret vouches for the time, the person and the environment; the service reads nothing from the request itself. Answered 202 {accepted, duplicates, refused: [{event_id, reason}]}, each report on its own.",
+    "type": "object",
+    "required": ["reports"],
+    "properties": {
+        "reports": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+                "type": "object",
+                "required": ["report", "received_at", "environment"],
+                "properties": {
+                    "report": {
+                        "description": "The page's report as it came (browser-error.schema.json), at most 64 KiB, with an event_id: the host gives it one when the page sent none, so a report sent again is counted once. Its `env` is not read.",
+                        "allOf": [{ "$ref": "browser-error.schema.json" }],
+                        "required": ["event_id"]
+                    },
+                    "received_at": { "type": "string", "format": "date-time", "description": "When the host received it, ISO 8601 with an offset: the event's time. Ahead of the service's clock, it is placed at now; older than the project keeps events, the report is refused." },
+                    "environment": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
+                    "agent": { "type": ["string", "null"], "maxLength": 500, "description": "The page's User-Agent as the host received it. Only the browser's name and major version and the system's name are kept." },
+                    "origin": { "type": ["string", "null"], "maxLength": 255, "description": "The page's origin as the host checked it against its own list: kept as a tag, not checked again." },
+                    "subject": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._:-]{1,64}$", "description": "Who it happened to: the host read it from the page's client token. Null or absent for a guest." },
+                    "account": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._:-]{1,64}$" },
+                    "internal": { "type": ["boolean", "null"] },
+                    "person": { "enum": ["withheld", null], "description": "withheld: the host knows who it was and keeps it at home. The report then names no subject and no account, and the pages say people aren't counted here." }
+                }
+            }
+        }
+    }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyBeast\Errors\Laravel;
 
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -12,6 +13,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\RequestSending;
 use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
@@ -19,12 +21,15 @@ use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use MyBeast\Errors\Laravel\Capture\Breadcrumbs;
 use MyBeast\Errors\Laravel\Capture\ErrorReporter;
 use MyBeast\Errors\Laravel\Capture\EventSink;
 use MyBeast\Errors\Laravel\Capture\IdentityResolver;
+use MyBeast\Errors\Laravel\Capture\Outbox;
 use MyBeast\Errors\Laravel\Capture\Scrubber;
 use MyBeast\Errors\Laravel\Capture\Spool;
 use MyBeast\Errors\Laravel\Capture\SpoolSink;
@@ -32,10 +37,16 @@ use MyBeast\Errors\Laravel\Console\FlushCommand;
 use MyBeast\Errors\Laravel\Console\ReleaseCommand;
 use MyBeast\Errors\Laravel\Console\TestCommand;
 use MyBeast\Errors\Laravel\Http\MeasureRequests;
+use MyBeast\Errors\Laravel\Http\ReceiveController;
 use MyBeast\Errors\Laravel\Http\TokenController;
 use MyBeast\Errors\Laravel\Http\WebhookController;
 use MyBeast\Errors\Laravel\Performance\Recorder;
+use MyBeast\Errors\Laravel\Receive\Inbox;
+use MyBeast\Errors\Laravel\Receive\Receiving;
+use MyBeast\Errors\Laravel\Sending\Record;
+use MyBeast\Errors\Laravel\Sending\Sends;
 use MyBeast\Errors\Laravel\Transport\Flusher;
+use MyBeast\Errors\Laravel\Transport\ReceivedFlusher;
 use MyBeast\Errors\Laravel\Transport\ServiceClient;
 use MyBeast\Errors\Laravel\Transport\TransactionFlusher;
 use Throwable;
@@ -44,7 +55,8 @@ use Throwable;
  * Plugs My Beast errors in without the host writing code: every reported exception is captured (the exception handler's
  * reportable callbacks - Laravel's dontReport list still applies), breadcrumbs are collected, the spool is sent
  * after each response and job and every minute, and the webhook route answers when a webhook secret is set. With
- * performance on (MYBEAST_ERRORS_PERFORMANCE=true), requests and jobs are measured too.
+ * performance on (MYBEAST_ERRORS_PERFORMANCE=true), requests and jobs are measured too. With receiving on
+ * (MYBEAST_ERRORS_RECEIVE=true), the pages send their errors to a route of this app, and this server passes them on.
  */
 final class ErrorsServiceProvider extends ServiceProvider
 {
@@ -63,7 +75,14 @@ final class ErrorsServiceProvider extends ServiceProvider
         $this->app->singleton(IdentityResolver::class);
         $this->app->singleton(Spool::class, fn (): Spool => new Spool((string) $config()['spool_path']));
         $this->app->singleton(SpoolSink::class);
-        $this->app->singleton(EventSink::class, fn ($app): EventSink => $app->make(SpoolSink::class));
+        $this->app->singleton(Record::class, fn (): Record => new Record(is_string($config()['record_channel'] ?? null) ? $config()['record_channel'] : null));
+        $this->app->singleton(Receiving::class, fn (): Receiving => new Receiving($config()));
+        // A captured event: the record at home first, then the spool as far as MYBEAST_ERRORS_SENDS lets it leave.
+        $this->app->singleton(EventSink::class, fn ($app): EventSink => new Outbox(
+            $app->make(SpoolSink::class),
+            $app->make(Record::class),
+            $app->make(Errors::class)->sends() ?? Sends::NOTHING,
+        ));
         $this->app->singleton(ErrorReporter::class, fn ($app): ErrorReporter => new ErrorReporter(
             $app,
             $config(),
@@ -74,9 +93,25 @@ final class ErrorsServiceProvider extends ServiceProvider
         $this->app->singleton(Flusher::class, fn ($app): Flusher => new Flusher(
             $app->make(Spool::class),
             $app->make(SpoolSink::class),
-            $app->make(Errors::class)->capturing()
+            $app->make(Errors::class)->sending()
                 ? new ServiceClient(rtrim((string) $config()['url'], '/'), (string) $config()['secret'])
                 : null,
+        ));
+
+        // The pages' errors this app received wait in a spool of their own: they go to another door of the service.
+        $receivedSpool = fn (): Spool => new Spool((string) ($config()['receive']['spool_path'] ?? storage_path('app/private/mybeast-errors-received')));
+        $this->app->singleton(Inbox::class, fn ($app): Inbox => new Inbox(
+            $receivedSpool(),
+            $app->make(Record::class),
+            $app->make(Errors::class)->sends() ?? Sends::NOTHING,
+        ));
+        $this->app->singleton(ReceivedFlusher::class, fn ($app): ReceivedFlusher => new ReceivedFlusher(
+            $receivedSpool(),
+            $app->make(Inbox::class),
+            $app->make(Errors::class)->sending()
+                ? new ServiceClient(rtrim((string) $config()['url'], '/'), (string) $config()['secret'])
+                : null,
+            $app->make(Spool::class),
         ));
 
         // Performance samples wait in a spool of their own: errors never queue behind them.
@@ -100,6 +135,7 @@ final class ErrorsServiceProvider extends ServiceProvider
 
         $this->bootWebhookRoute();
         $this->bootTokenRoute();
+        $this->bootReceiveRoute();
 
         $handler = $this->app->make(ExceptionHandler::class);
 
@@ -118,6 +154,11 @@ final class ErrorsServiceProvider extends ServiceProvider
 
         $this->bootBreadcrumbs();
 
+        // With MYBEAST_ERRORS_SENDS=nothing the reports are in the record at home and nothing waits to be sent.
+        if (! $this->app->make(Errors::class)->sending()) {
+            return;
+        }
+
         // Sent right after the response went out (PHP-FPM has already answered), and after each queued job.
         $this->app->terminating(fn () => $this->flushQuietly());
         Event::listen([JobProcessed::class, JobFailed::class], fn () => $this->flushQuietly());
@@ -135,6 +176,7 @@ final class ErrorsServiceProvider extends ServiceProvider
     {
         try {
             $this->app->make(Flusher::class)->flushIfPending();
+            $this->app->make(ReceivedFlusher::class)->flushIfPending();
         } catch (Throwable) {
             // The minutely flush will get it.
         }
@@ -237,6 +279,55 @@ final class ErrorsServiceProvider extends ServiceProvider
         Route::middleware('web')->get((string) config('mybeast-errors.token_path', 'mybeast/errors/token'), TokenController::class)->name('mybeast.errors.token');
     }
 
+    /**
+     * The pages' errors, received here (Http\ReceiveController): only when it was asked for and everything it needs
+     * is said. Asked for and not on, the reason goes to the log - once an hour, not with every request - and the pages
+     * get no config at all (Errors::clientConfig): they must not fall back to the service.
+     */
+    private function bootReceiveRoute(): void
+    {
+        $receiving = $this->app->make(Receiving::class);
+
+        if (! $receiving->wanted()) {
+            return;
+        }
+
+        if (! $receiving->on()) {
+            $this->sayOnceAnHour('receive-off', 'My Beast errors: receiving is asked for (MYBEAST_ERRORS_RECEIVE) and is off, so the pages send nothing. '.$receiving->why());
+
+            return;
+        }
+
+        RateLimiter::for('mybeast-errors-receive', fn (Request $request): array => [
+            Limit::perMinute($receiving->perMinute('address'))->by('mybeast-errors-receive:'.$request->ip()),
+            Limit::perMinute($receiving->perMinute('key'))->by('mybeast-errors-receive'),
+        ]);
+
+        // Outside the web group: no session, no CSRF - a page of another origin posts here, as it would to the service.
+        Route::match(['post', 'options'], $receiving->path().'/v1/browser-errors', ReceiveController::class)
+            ->middleware('throttle:mybeast-errors-receive')
+            ->name('mybeast.errors.receive');
+    }
+
+    /** A line for the log that every request would repeat: at most once an hour, by a marker beside the spool. */
+    private function sayOnceAnHour(string $name, string $message): void
+    {
+        $marker = rtrim((string) config('mybeast-errors.spool_path'), '/').'/.said-'.$name;
+
+        if (is_file($marker) && filemtime($marker) > time() - 3600) {
+            return;
+        }
+
+        @mkdir(dirname($marker), 0750, true);
+        @touch($marker);
+
+        try {
+            Log::warning($message);
+        } catch (Throwable) {
+            // A log that cannot be written must not stop the app from starting.
+        }
+    }
+
     /** What happened just before an error - the last queries, log lines and steps. */
     private function bootBreadcrumbs(): void
     {
@@ -259,7 +350,8 @@ final class ErrorsServiceProvider extends ServiceProvider
         });
 
         Event::listen(MessageLogged::class, function (MessageLogged $log) use ($crumbs): void {
-            if (! str_starts_with($log->message, 'My Beast errors:')) {
+            // The SDK's own lines are not the host's trail: its warnings, and a report written into the record.
+            if (! str_starts_with($log->message, 'My Beast errors:') && $log->message !== Record::LINE) {
                 $crumbs()->add('log', $log->message, ['level' => $log->level]);
             }
         });
