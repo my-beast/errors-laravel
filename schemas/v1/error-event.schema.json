@@ -60,6 +60,7 @@
         "internal": { "type": "boolean", "description": "Staff, demo or test account: never counted or alerted about." },
         "environment": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
         "release": { "type": ["string", "null"], "maxLength": 64 },
+        "server": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._:-]{1,64}$", "description": "The server, pod or container it happened on, by the name the host gives it (MYBEAST_ERRORS_SERVER: `worker-3`), else its host name; null on a person's own computer (the `local` or `development` environment, macOS, Windows), where a host name is often its owner's. The issue's split by server reads it. Left out by an SDK from before it: the event goes in, naming no server." },
         "fingerprint": { "type": ["array", "null"], "maxItems": 10, "items": { "type": "string", "maxLength": 200 }, "description": "The host's own grouping, instead of the service's." },
         "context": {
             "type": "object",

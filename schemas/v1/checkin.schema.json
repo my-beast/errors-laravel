@@ -12,6 +12,7 @@
         "sdk_version": { "type": ["string", "null"], "maxLength": 64 },
         "release": { "type": ["string", "null"], "maxLength": 64 },
         "runtime": { "type": ["string", "null"], "maxLength": 64, "description": "What runs it, in words: \"php 8.4 · laravel 13.38\"." },
+        "server": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._:-]{1,64}$", "description": "Which server checks in, by the name its errors carry (error-event.schema.json's `server`): the servers heard in an hour are what an issue's split by server is weighed against." },
         "test": { "type": "boolean", "default": false, "description": "Sent by mybeast:errors-test, by a person: the overview says so." },
         "by": { "enum": ["schedule", "request", "job", "command"], "description": "What made it. `schedule`: the host's scheduler, a beat the service expects again within the hour - its silence is told. `request`, `job`, `command`: the end of something that ran, on a host with no scheduler - it speaks only when used, and its silence is no alarm. Left out by an SDK from before 0.2: read as `schedule` unless `test`." }
     }

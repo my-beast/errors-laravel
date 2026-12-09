@@ -284,6 +284,7 @@ final class Errors
             'sdk_version' => self::version(),
             'release' => Capture\Release::current($this->config['release'] ?? null, $this->app->basePath()),
             'runtime' => mb_substr('php '.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' · laravel '.$laravel, 0, 64),
+            'server' => Capture\Server::name($this->config, $this->environment()),
             'test' => $test ?: null,
             'by' => in_array($by, ['schedule', 'request', 'job', 'command'], true) ? $by : null,
         ], fn (mixed $value): bool => $value !== null), $timeout);

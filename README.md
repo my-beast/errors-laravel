@@ -27,6 +27,7 @@ MYBEAST_ERRORS_SIGNING_KEY=sig_….…
 MYBEAST_ERRORS_WEBHOOK_SECRET=whsec_….…
 MYBEAST_ERRORS_ENVIRONMENT=production   # one of the project's environments: development, staging, production
 # MYBEAST_ERRORS_RELEASE=<build>   default: APP_RELEASE, else the git commit (read from .git)
+# MYBEAST_ERRORS_SERVER=<name>   default: the host name; none on a laptop (see "Which server")
 ```
 
 **Where the values come from.** id makes the keys with the project, and Secrets keeps these lines, filled in, in each
@@ -287,6 +288,27 @@ php artisan mybeast:errors-release   # --release=<build> --environment=<env> --s
   with Vite `sourcemap: 'hidden'` and move the maps out of `public/`.
 - Then it tells the service the release is live there. "It's fixed" notices waiting for a newer release go out at
   that moment.
+
+## Which server
+
+Every error, the hourly check-in and the scheduler's report say which server, pod or container they came from, so an
+issue can show its split by server and say "Only on worker-3" when one server has nearly all of it while the others
+did the same work.
+
+- **The name** is `MYBEAST_ERRORS_SERVER` when it is set (`worker-3`), else the host name. `false` sends none. At most
+  64 characters of letters, digits and `. _ : -`; anything else becomes `-`.
+- **A person's own computer sends none by itself**: in the `local` or `development` environment, or on macOS or
+  Windows, a host name is often its owner's ("Janes-MacBook-Pro"). Set the variable there to send one.
+- **A container** is named by its id unless told otherwise, a new one with each deploy. The issue's page then shows
+  the five biggest and "and N more", and the hint compares only servers that ran the same release, so a deploy's new
+  names never count as "the others". A name that stays with the replica reads better:
+  - Kubernetes: nothing to set. A pod's host name is its name (`api-7d9f8b6c4-x2k9p`), a StatefulSet's stays
+    (`worker-0`).
+  - Docker Swarm: `MYBEAST_ERRORS_SERVER: "{{.Service.Name}}-{{.Task.Slot}}"` in the service's `environment`
+    (`shop_api-1`, `shop_api-2`).
+  - Docker Compose with one container a service: `MYBEAST_ERRORS_SERVER: api`, or the service's `hostname:`.
+
+The browser sends no server.
 
 ## Webhooks: "tell them we're on it / it's fixed"
 

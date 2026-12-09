@@ -27,6 +27,15 @@ the SDK drops them and says so once a month. A page's error past it is answered 
 
 Recordings are sessions.my-beast.com's (its own `schemas/`).
 
+## Which server
+
+An error event, a check-in and a task report name the server they come from by one name (`server`; a task report's
+`host`): what `MYBEAST_ERRORS_SERVER` says (`worker-3`), else the host's name - and nothing on a person's own
+computer (the `local` or `development` environment, macOS, Windows), whose name is often its owner's. A name is 1-64
+of letters, digits and `. _ : -`. The service keeps it on the event, and which servers it heard in each hour - from
+all three, with what each was seen doing (requests, queued jobs) and at which release -, so an issue's page can say
+how its events split over the servers and whether one alone has them while the others did the same work.
+
 ## A page's errors, received by the host
 
 A host may receive its pages' errors at its own address, write them down there first, and pass them on

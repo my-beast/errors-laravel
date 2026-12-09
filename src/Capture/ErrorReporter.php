@@ -192,6 +192,7 @@ final class ErrorReporter
             'internal' => $who?->internal ?? false,
             'environment' => $environment,
             'release' => $release,
+            'server' => Server::name($this->config, $environment),
             'fingerprint' => $fingerprint === [] ? null : $fingerprint,
             'context' => array_filter([
                 'runtime' => [
