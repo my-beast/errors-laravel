@@ -114,6 +114,13 @@ container the spool belongs on a volume (`MYBEAST_ERRORS_SPOOL_PATH`), so the ne
 one left. Errors shows them once the project turns on "Jobs that died" in its settings.
 `MYBEAST_ERRORS_DIED_JOBS=false` keeps no marks.
 
+**A queued job that failed a try says whether it recovered.** A failed try's event carries the job's uuid and how
+the try ended: `retried` (back on the queue, with the seconds until its next try) or `failed` (it isn't tried
+again). A job that works on try 2 or later leaves a small note - its uuid, its class and the try - which the flush
+sends to Errors, so an issue says "Recovers on retry: 47 of 50 jobs, usually on try 2" and names the jobs that
+never did. Not on the sync queue, which never tries a job again. No note counts against the month's events.
+`MYBEAST_ERRORS_JOBS=false` sends no notes and marks no tries.
+
 **A Livewire page is named by its component.** Every Livewire page - a whole Filament panel - posts to one route,
 so by the route alone every error of a back office happened in "the same place". The SDK reads which component the
 request is for and which method it calls (`livewire admin.orders-table::delete`): names from your own code, never

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Log;
 use MyBeast\Errors\Laravel\Errors;
 use MyBeast\Errors\Laravel\Queue\DeadJobs;
 use MyBeast\Errors\Laravel\Transport\CatchUp;
+use MyBeast\Errors\Laravel\Transport\JobFlusher;
 use MyBeast\Errors\Laravel\Transport\TaskFlusher;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
 
@@ -24,7 +25,7 @@ final class FlushCommand extends Command
 
     protected $description = 'Send the captured errors that wait in the spool to My Beast Errors';
 
-    public function handle(Errors $errors, CatchUp $catchUp, TaskFlusher $tasks, Schedule $schedule): int
+    public function handle(Errors $errors, CatchUp $catchUp, TaskFlusher $tasks, Schedule $schedule, JobFlusher $jobs): int
     {
         if (! $errors->capturing()) {
             $this->line('My Beast errors is off (no URL or server secret): nothing to send.');
@@ -68,6 +69,13 @@ final class FlushCommand extends Command
 
         if ($runs > 0) {
             $this->info('Sent '.$runs.' scheduled task run(s).');
+        }
+
+        // The queued jobs that worked on a later try, for the issues their failed tries are in.
+        $recovered = $jobs->flush();
+
+        if ($recovered > 0) {
+            $this->info('Sent '.$recovered.' note(s) of jobs that worked on a later try.');
         }
 
         return self::SUCCESS;

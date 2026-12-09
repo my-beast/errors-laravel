@@ -1,0 +1,64 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "mybeast-errors:schemas/v1/job-recoveries.schema.json",
+    "title": "Queued jobs that worked on a later try, v1 (server SDKs)",
+    "description": "POST /v1/jobs with this body (gzip with Content-Encoding: gzip), Authorization: Bearer <server secret>: a note for each queued job that failed a try and then worked on a later one, sent by the SDK's flush, never from the job itself. Answered 202 {\"accepted\": n, \"refused\": [{\"uuid\": <the job's uuid>, \"reason\": <words>}]}; a refused note never fits and is not sent again. Not an error event: never counted against the month, never an issue of its own. The service joins a note to the issues whose events carried the same uuid (an event's context.job: name, queue, connection, attempt, max_tries, uuid, and - on the event of the exception that failed the try - ended, `retried` when the job goes back on the queue or `failed` when it is not tried again, and retry_in, the seconds until its next try, where the worker says so). A failed try needs no note: its event says so itself. A note may come before its events (another server ran the later try while the first one's spool waited): the service keeps one a day for an event of its uuid. A job's tries count its releases too, so a job released and then done on try 2 leaves a note of no failure: the service drops it after the day. A service from before this door answers 404, and the SDK drops the notes.",
+    "type": "object",
+    "required": [
+        "jobs"
+    ],
+    "additionalProperties": false,
+    "properties": {
+        "jobs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+                "type": "object",
+                "required": [
+                    "uuid",
+                    "job",
+                    "try",
+                    "at",
+                    "environment"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "uuid": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+                        "description": "The job's uuid, as its payload carries it (Laravel's queue gives every job one when it is queued, and keeps it through every try and a queue:retry)."
+                    },
+                    "job": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255,
+                        "description": "The job as the queue names it: its class (App\\Jobs\\SendInvoice), a queued listener's class, or a closure's \"Closure (routes/console.php:12)\"."
+                    },
+                    "try": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 100000,
+                        "description": "The try it worked on: 2 for the first retry."
+                    },
+                    "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it worked, ISO 8601 in UTC."
+                    },
+                    "environment": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9_-]{1,32}$"
+                    },
+                    "release": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 64
+                    }
+                }
+            }
+        }
+    }
+}

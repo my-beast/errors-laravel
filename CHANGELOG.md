@@ -23,6 +23,12 @@
   every text, source lines included, a quoted value in SQL (`Duplicate entry [secret:stripe] for key ?`) and a path's
   segment. The issue then says which key to rotate and where it was.
 
+**Flaky or broken.** A queued job's events carry its uuid (`context.job.uuid`), and the event of the exception that
+failed a try says how it ended: `ended` is `retried` (with `retry_in`, the seconds to the next try, where Laravel says
+so) or `failed`. A job that works on try 2 or later leaves a note, sent by the flush to `POST /v1/jobs`
+(`schemas/v1/job-recoveries.schema.json`) - never from the job itself, never counted against the month. A service from
+before that door answers 404: the notes are then dropped. `MYBEAST_ERRORS_JOBS=false` turns it off.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

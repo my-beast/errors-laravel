@@ -16,6 +16,7 @@ SDKs. Paths are below `MYBEAST_ERRORS_URL` (`…/errors`).
 | `v1/transaction.schema.json` | One measured request or job, when the host turned performance on (`POST /v1/transactions`, batches of up to 100, gzip) |
 | `v1/checkin.schema.json` | A host saying it can reach the service (`POST /v1/checkins`): its scheduler's hourly beat, or - `by` - the end of a request, a job or a command on a host with no scheduler |
 | `v1/task-report.schema.json` | What a host's scheduler ran, and what its schedule holds (`POST /v1/tasks`, up to 200 runs, gzip) |
+| `v1/job-recoveries.schema.json` | Queued jobs that failed a try and worked on a later one (`POST /v1/jobs`, up to 200 notes, gzip): never counted against the month; a failed try's own event says how it ended (`context.job.ended`, `retry_in`) |
 | `v1/webhook.schema.json` | What the service asks a host to do (`issue.notify`), and how it is signed |
 
 A batch (`POST /v1/errors`, `/v1/transactions`) is answered 202 `{"accepted", "duplicates", "filtered", "refused":

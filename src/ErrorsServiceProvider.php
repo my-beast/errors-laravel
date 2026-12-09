@@ -140,6 +140,7 @@ final class ErrorsServiceProvider extends ServiceProvider
             $app->make(TransactionFlusher::class),
             $app->make(ReceivedFlusher::class),
             (int) ($config()['catch_up_seconds'] ?? 15),
+            $app->make(Transport\JobFlusher::class),
         ));
 
         // What the scheduler ran waits in a spool of its own too (Tasks\TaskRecorder).
@@ -166,6 +167,9 @@ final class ErrorsServiceProvider extends ServiceProvider
                 ? new ServiceClient(rtrim((string) $config()['url'], '/'), (string) $config()['secret'])
                 : null,
         ));
+
+        // Notes of jobs that worked on a later try wait in a spool of their own (Jobs\Retries).
+        Jobs\Retries::bind($this->app);
     }
 
     public function boot(): void
@@ -226,6 +230,8 @@ final class ErrorsServiceProvider extends ServiceProvider
         if ((config('mybeast-errors.tasks.enabled') ?? true) === true) {
             $this->bootTasks();
         }
+
+        Jobs\Retries::listen($this->app);
     }
 
     /**
@@ -557,6 +563,7 @@ final class ErrorsServiceProvider extends ServiceProvider
                 'connection' => $event->connectionName,
                 'attempt' => $event->job->attempts(),
                 'max_tries' => $event->job->maxTries(),
+                'uuid' => $event->job->uuid(),
             ]);
             $crumbs()->add('queue', 'Started '.$event->job->resolveName());
         });

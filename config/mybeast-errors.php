@@ -137,6 +137,16 @@ return [
         'spool_path' => env('MYBEAST_ERRORS_TASKS_SPOOL_PATH', storage_path('app/private/mybeast-errors-tasks')),
     ],
 
+    /*
+     * Queued jobs that failed a try and worked on a later one: a failed try's event says how the try ended (retried,
+     * or failed for good), and a job that works on try 2 or later leaves a small note - its uuid, class and try - that
+     * the flush sends to the service, which tells flaky jobs from broken ones on each issue. Never the sync queue.
+     */
+    'jobs' => [
+        'enabled' => (bool) env('MYBEAST_ERRORS_JOBS', true),
+        'spool_path' => env('MYBEAST_ERRORS_JOBS_SPOOL_PATH', storage_path('app/private/mybeast-errors-jobs')),
+    ],
+
     'sourcemaps_path' => env('MYBEAST_ERRORS_SOURCEMAPS_PATH', storage_path('app/private/sourcemaps')),
     'fonts' => [],
 

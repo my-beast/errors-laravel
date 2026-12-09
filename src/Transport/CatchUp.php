@@ -41,6 +41,8 @@ final class CatchUp
         private readonly TransactionFlusher $transactions,
         private readonly ReceivedFlusher $received,
         private readonly int $every,
+        /** Notes of jobs that worked on a later try (Jobs\Retries). */
+        private readonly ?JobFlusher $jobs = null,
     ) {}
 
     /** The scheduler runs the flush here: the ends of requests leave the rest to it. */
@@ -103,6 +105,12 @@ final class CatchUp
             }
 
             if ($this->errors->measuring() && $this->transactions->waiting() > 0 && $this->transactions->flush(self::TIMEOUT, maxBatches: 2) === 0) {
+                $this->wait($now);
+
+                return;
+            }
+
+            if ($this->jobs !== null && $this->jobs->waiting() > 0 && $this->jobs->flush(self::TIMEOUT, maxBatches: 2) === 0) {
                 $this->wait($now);
             }
         } catch (TransportFailed $e) {

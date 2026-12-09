@@ -85,6 +85,23 @@ final readonly class ServiceClient
     }
 
     /**
+     * Notes of jobs that worked on a later try, to POST /v1/jobs, gzip (schemas/v1/job-recoveries.schema.json):
+     * answered 202 with how many were taken and the ones refused. A service from before that door answers 404.
+     *
+     * @param  list<array<string, mixed>>  $notes
+     * @return array{accepted: int, refused: list<array{uuid: ?string, reason: string}>}
+     */
+    public function sendJobs(array $notes, int $timeout): array
+    {
+        $body = (string) gzencode((string) json_encode(['jobs' => $notes], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+
+        return $this->batch(fn (PendingRequest $http) => $http
+            ->withHeaders(['Content-Encoding' => 'gzip'])
+            ->withBody($body, 'application/json')
+            ->post($this->url.'/v1/jobs'), $timeout);
+    }
+
+    /**
      * POST /v1/checkins (schemas/v1/checkin.schema.json): this host can reach the service. It answers who it heard,
      * {"heard": true, "project": slug, "environment": name}.
      *
@@ -157,7 +174,7 @@ final readonly class ServiceClient
         }
 
         if (! $response->successful()) {
-            throw new TransportFailed('The service answered '.$response->status().': '.mb_substr($response->body(), 0, 300));
+            throw new TransportFailed('The service answered '.$response->status().': '.mb_substr($response->body(), 0, 300), $response->status());
         }
 
         $answer = $response->json();

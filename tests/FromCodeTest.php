@@ -172,6 +172,7 @@ final class FromCodeTest extends TestCase
         $job->shouldReceive('getQueue')->andReturn('letters');
         $job->shouldReceive('attempts')->andReturn(1);
         $job->shouldReceive('maxTries')->andReturn(3);
+        $job->shouldReceive('uuid')->andReturn('5b6c1f0e-7f2a-4b8e-9c3d-2e1f0a9b8c7d');
         $job->shouldReceive('payload')->andReturn([]);   // Laravel's own listener reads it for its Context.
         event(new JobProcessing('database', $job));
         report(new RuntimeException('In a worker'));
