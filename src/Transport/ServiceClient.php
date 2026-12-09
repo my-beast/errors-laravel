@@ -113,10 +113,40 @@ final readonly class ServiceClient
         return $this->call(fn (PendingRequest $http) => $http->post($this->url.'/v1/checkins', $checkin), $timeout);
     }
 
-    /** @return array<string, mixed> */
-    public function deployed(string $version, string $environment): array
+    /**
+     * @param  array<string, mixed>|null  $packages  schemas/v1/release.schema.json's `packages`
+     * @return array<string, mixed>
+     */
+    public function deployed(string $version, string $environment, ?array $packages = null): array
     {
-        return $this->call(fn (PendingRequest $http) => $http->post($this->url.'/api/v1/releases', ['version' => $version, 'environment' => $environment]), 30);
+        if ($packages === null) {
+            return $this->call(fn (PendingRequest $http) => $http->post($this->url.'/api/v1/releases', ['version' => $version, 'environment' => $environment]), 30);
+        }
+
+        // With what the release runs (Packages\Lockfiles). A list the service does not take - too large for it or
+        // what is in front of it, or one its rules refuse - left the release as it was: PackagesRefused, and the
+        // caller says it again without the list.
+        $refused = null;
+
+        try {
+            return $this->call(function (PendingRequest $http) use ($version, $environment, $packages, &$refused): Response {
+                $response = $http->post($this->url.'/api/v1/releases', ['version' => $version, 'environment' => $environment, 'packages' => $packages]);
+
+                if ($response->status() === 413 || ($response->status() === 422 && $response->json('field') === 'packages')) {
+                    $refused = $response;
+                }
+
+                return $response;
+            }, 30);
+        } catch (TransportFailed $e) {
+            if ($refused instanceof Response) {
+                $said = $refused->json('message');
+
+                throw new PackagesRefused(is_string($said) ? $said : 'The service took no package list ('.$refused->status().').', $refused->status(), $e);
+            }
+
+            throw $e;
+        }
     }
 
     /** @return array<string, mixed> */

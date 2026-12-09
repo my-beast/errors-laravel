@@ -1,0 +1,73 @@
+lockfileVersion: 5.4
+
+specifiers:
+  axios: ^1.7.2
+  react: ^18.3.1
+  vite: ^5.4.0
+
+dependencies:
+  axios: 1.7.2
+  react: 18.3.1
+
+devDependencies:
+  vite: 5.4.0
+
+packages:
+
+  /asynckit/0.4.0:
+    resolution: {integrity: sha512-x}
+    dev: false
+
+  /axios/1.7.2:
+    resolution: {integrity: sha512-x}
+    dependencies:
+      follow-redirects: 1.15.6
+      form-data: 4.0.0
+    dev: false
+
+  /esbuild/0.21.5:
+    resolution: {integrity: sha512-x}
+    dev: true
+
+  /follow-redirects/1.15.6:
+    resolution: {integrity: sha512-x}
+    dev: false
+
+  /form-data/4.0.0:
+    resolution: {integrity: sha512-x}
+    dependencies:
+      asynckit: 0.4.0
+    dev: false
+
+  /js-tokens/4.0.0:
+    resolution: {integrity: sha512-x}
+    dev: false
+
+  /loose-envify/1.4.0:
+    resolution: {integrity: sha512-x}
+    dependencies:
+      js-tokens: 4.0.0
+    dev: false
+
+  /picocolors/1.0.1:
+    resolution: {integrity: sha512-x}
+    dev: true
+
+  /react/18.3.1:
+    resolution: {integrity: sha512-x}
+    dependencies:
+      loose-envify: 1.4.0
+    dev: false
+
+  /rollup/4.20.0:
+    resolution: {integrity: sha512-x}
+    dev: true
+
+  /vite/5.4.0:
+    resolution: {integrity: sha512-x}
+    dependencies:
+      esbuild: 0.21.5
+      js-tokens: 4.0.0
+      picocolors: 1.0.1
+      rollup: 4.20.0
+    dev: true

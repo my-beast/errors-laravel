@@ -18,6 +18,7 @@ SDKs. Paths are below `MYBEAST_ERRORS_URL` (`…/errors`).
 | `v1/task-report.schema.json` | What a host's scheduler ran, and what its schedule holds (`POST /v1/tasks`, up to 200 runs, gzip) |
 | `v1/job-recoveries.schema.json` | Queued jobs that failed a try and worked on a later one (`POST /v1/jobs`, up to 200 notes, gzip): never counted against the month; a failed try's own event says how it ended (`context.job.ended`, `retry_in`) |
 | `v1/webhook.schema.json` | What the service asks a host to do (`issue.notify`), and how it is signed |
+| `v1/release.schema.json` | A release went live in an environment, and the packages its lock files name (`POST /api/v1/releases`) |
 
 A batch (`POST /v1/errors`, `/v1/transactions`) is answered 202 `{"accepted", "duplicates", "filtered", "refused":
 [{"event_id" | "id", "reason"}]}`: a refused one never fits and is not sent again; `filtered` counts the events that met
@@ -104,7 +105,7 @@ SDK answers 0 without asking); erasing again answers 0. An erasure's audit row n
 
 | Call | What | Answer |
 |---|---|---|
-| `POST /api/v1/releases` `{version, environment}` | A release is live in an environment: the "it's fixed" notices waiting for a newer one go out | 200 `{"version", "environment", "notified": n}` |
+| `POST /api/v1/releases` `{version, environment, packages?}` | A release is live in an environment: the "it's fixed" notices waiting for a newer one go out; with `packages`, what it runs (`v1/release.schema.json`, below) | 200 `{"version", "environment", "notified": n, "packages"?}` |
 | `PUT /api/v1/releases/{version}/files/{sourcemap\|font}/{name}` | A release's source map (or font), the raw bytes | 201 `{"name", "size", "sha256"}` |
 | `DELETE /api/v1/subjects/{subject}` | Every error event of the person (the identity's subject), their notices, and their entries in webhook deliveries | 200 `{"erased": n}` |
 | `DELETE /api/v1/accounts/{account}` | Every error event of the account (the identity's account), whoever it happened to, and its people in webhook deliveries | 200 `{"erased": n}` |
@@ -134,3 +135,38 @@ by `mybeast:errors-flush`, as an event on `/v1/errors`:
   another's. `context.breadcrumbs`: the job's last steps the mark kept, up to 20.
 - A project takes them once its admin turns on "Jobs that died" in its Errors settings. Until then each is dropped at
   the door and counted in `filtered`, as a filter's drop is.
+
+## A release's packages
+
+A release names a commit; after a deploy the cause of a new error is as often a package that changed with it. So the
+step that says a release is live may send what it runs (`v1/release.schema.json`): mybeast/errors-laravel's
+`php artisan mybeast:errors-release` reads `composer.lock` (and `composer.json`, for what the app asks for itself) and
+the front end's `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`; `mybeast-errors release` (cli) does the same for
+any app, a Node one first.
+
+- **Names and versions only**: never a lock file's addresses (a private registry's, a git remote's with its token),
+  hashes or anything else in it. A branch is its name and the start of its commit (`dev-main a1b2c3d`); an npm
+  package from git is `git a1b2c3d`.
+- **What runs in production**, and a front end whole: Composer's development packages only when asked, while a
+  Laravel app's front-end lock is sent whole - its build bundles what its devDependencies name -, each development
+  package marked and the lists that hold them named (`dev`). `mybeast-errors release` sends a Node app's development
+  packages only when asked (`--dev`). Two releases are compared on what both lists hold, so a release sent with them
+  and one without still compare.
+- **Bounded**: 5,000 packages and a 1 MB body. A host with more keeps the ones the app asks for itself first, then by
+  ecosystem and name, as many as fit, and says `cut`; a cut list tells versions that changed and never a package
+  added or removed.
+  Over the bounds, or a list the rules refuse: 413 or 422 `{"message", "field": "packages"}`, and nothing is marked -
+  the SDK says the release is live again without the list, so a deploy never stops for it.
+- **Kept once**: the first list a release sends in an environment stays its list there; the same list again (a
+  release that changed no package) is kept once for the project. A release that never sent one is as before.
+- **Compared once**, when its list first comes: with the release live just before it in the same environment. That
+  release sent no list, or there was none: nothing is compared, and nothing is said on an issue's page. Each package
+  that changed is `added`, `removed`, `up` or `down` (by its ecosystem's rules: Composer's, semver's; `major`,
+  `minor` or `patch` by the first number that moved), or `other` (a branch, two copies where there was one).
+- **The answer** adds `packages`: `count` (packages kept for the release here), `first` (false: a list was kept
+  before, as on a deploy of the same release again), `before` (the release live before it, or null), `compared`, `cut`
+  and the counts.
+- **Where it shows**: an issue first seen in a release that changed packages says so among its facts, the packages
+  its stack goes through first ("guzzlehttp/guzzle 7.9.2 → 7.10.0 is in this stack"), then the major steps; the same
+  in the tools' issue (`packages`, and its text). The releases list has a column of them, and each release a page of
+  its changes.

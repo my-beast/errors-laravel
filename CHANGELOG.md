@@ -45,6 +45,20 @@ from: `MYBEAST_ERRORS_SERVER` (`worker-3`), else the host name; `false` sends no
 `local` or `development` environment, macOS, Windows - sends none by itself: its host name is often its owner's.
 Until now only the scheduler's report named the host, always. README: "Which server".
 
+**A release's packages.** This changes by itself with the update: the release step sends a little more.
+
+- `mybeast:errors-release` sends the packages the release runs with "this release is live": names and versions from
+  `composer.lock` (what runs in production) and the front end's `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`
+  (whole: its build bundles what devDependencies name), each marked when the app asks for it itself or it is only for
+  development. Never an address, a hash or a token from a lock file.
+- Errors compares them with the release live before it in the same environment: an issue the release brought names
+  the packages that changed, the ones its stack goes through first, and the command prints what changed.
+- `--packages-dev` adds Composer's development packages, `--lock=<file>` names the lock files instead (again for
+  each), `--no-packages` sends none.
+- Bounded as the service takes it - 5,000 packages, under its 1 MB -, what the app asks for itself first; a cut list
+  says so. A lock file that can't be read is said and left out; a list the service refuses is said, and the release
+  is said live again without it. A service that doesn't read packages yet ignores them.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

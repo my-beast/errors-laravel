@@ -1,0 +1,49 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "mybeast-errors:schemas/v1/release.schema.json",
+    "title": "A release went live, v1 (server SDKs, the command line)",
+    "description": "POST /api/v1/releases with this body, Authorization: Bearer <server secret>: the release is live in the environment now, and the \"it's fixed\" notices waiting for a newer one go out. With `packages`, the packages its lock files name - names and versions only - are kept for the release there, once, and compared with the release live before it in the same environment. Answered 200 {\"version\", \"environment\", \"notified\": n} and, when packages were sent, \"packages\": {\"count\", \"first\", \"before\", \"compared\", \"cut\", \"changed\", \"added\", \"removed\", \"up\", \"down\", \"major\", \"minor\", \"patch\", \"other\"}. A body over 1 MB is answered 413 and a list the rules below refuse 422, both {\"message\", \"field\": \"packages\"}: in both cases nothing is marked, and a client may say the release is live again without the list.",
+    "type": "object",
+    "required": ["version", "environment"],
+    "additionalProperties": false,
+    "properties": {
+        "version": { "type": "string", "pattern": "^[A-Za-z0-9._+-]{1,64}$" },
+        "environment": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
+        "packages": {
+            "type": "object",
+            "description": "What the release runs, read from its lock files: `composer` from composer.lock (direct: named in composer.json's require or require-dev), `npm` from package-lock.json, pnpm-lock.yaml or yarn.lock (direct: named in package.json). An ecosystem left out was not read; an empty list was read and named none. Never a lock file's addresses, hashes or anything but a name and a version.",
+            "additionalProperties": false,
+            "properties": {
+                "composer": { "$ref": "#/definitions/list" },
+                "npm": { "$ref": "#/definitions/list" },
+                "dev": {
+                    "oneOf": [
+                        { "type": "boolean" },
+                        { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9]{1,16}$" } }
+                    ],
+                    "default": false,
+                    "description": "Which lists hold development packages too, each marked `dev`: true every list, or the ecosystems (`[\"npm\"]`: a front end's build bundles what its devDependencies name, so mybeast/errors-laravel sends its lock whole). A list not named holds only what runs in production; two releases are compared on what both hold."
+                },
+                "cut": { "type": "boolean", "default": false, "description": "The host had more packages than a release takes - 5,000, or more than fit in its 1 MB - and sent the first ones: those the app asks for itself first, then by ecosystem and name. A cut list tells versions that changed, never a package added or removed." }
+            }
+        }
+    },
+    "definitions": {
+        "list": {
+            "type": "array",
+            "maxItems": 5000,
+            "description": "All lists together hold at most 5,000 packages. One name may come more than once, at different versions (npm installs several copies).",
+            "items": {
+                "type": "object",
+                "required": ["name", "version"],
+                "additionalProperties": false,
+                "properties": {
+                    "name": { "type": "string", "pattern": "^[A-Za-z0-9@/._~*!+-]{1,214}$", "description": "As the package manager names it: `guzzlehttp/guzzle`, `@sentry/node`. npm's is the folder it is installed in, as a stack's paths show it." },
+                    "version": { "type": "string", "maxLength": 64, "pattern": "^[!-~]+( [0-9a-f]{7,40})?$", "description": "As the lock file has it: `7.10.0`, `v7.10.0`, `1.0.0-rc.1`. A branch adds its commit's start: `dev-main a1b2c3d`; an npm package from git is `git a1b2c3d`." },
+                    "direct": { "type": "boolean", "default": false, "description": "The app asks for it itself, not only another package." },
+                    "dev": { "type": "boolean", "default": false, "description": "Only a development package (in a list `dev` names)." }
+                }
+            }
+        }
+    }
+}

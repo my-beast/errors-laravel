@@ -312,6 +312,22 @@ php artisan mybeast:errors-release   # --release=<build> --environment=<env> --s
   with Vite `sourcemap: 'hidden'` and move the maps out of `public/`.
 - Then it tells the service the release is live there. "It's fixed" notices waiting for a newer release go out at
   that moment.
+- With it go the packages the release runs, so an issue it brought says which changed ("Release r2 changed 3
+  packages since r1: guzzlehttp/guzzle 7.9.2 → 7.10.0 is in this stack"). They are read from `composer.lock` - what
+  runs in production - and the front end's `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`, whole: its build
+  bundles what devDependencies name. Names and versions only, each marked when the app asks for it itself or it is
+  only for development; never an address, a hash or a token from a lock file. A branch is sent with the start of its
+  commit (`dev-main a1b2c3d`).
+
+```bash
+php artisan mybeast:errors-release --packages-dev        # Composer's development packages too
+php artisan mybeast:errors-release --lock=composer.lock --lock=frontend/pnpm-lock.yaml   # these files instead
+php artisan mybeast:errors-release --no-packages         # none
+```
+
+- A lock file that can't be read is said and left out, and a list the service doesn't take is said and the release
+  is said live again without it: a deploy never stops for its packages. More than 5,000 packages, or more than fit
+  in the service's 1 MB, and the ones the app asks for itself go first; the rest are left out and the list says so.
 
 ## Which server
 
