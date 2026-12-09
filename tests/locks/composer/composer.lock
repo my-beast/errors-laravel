@@ -1,0 +1,51 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state"
+    ],
+    "content-hash": "0123",
+    "packages": [
+        {
+            "name": "Acme/Private-Lib",
+            "version": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://ci-token-1234@git.acme.test/acme/lib.git",
+                "reference": "0123456789abcdef0123456789abcdef01234567"
+            },
+            "type": "library"
+        },
+        {
+            "name": "guzzlehttp/guzzle",
+            "version": "7.9.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/guzzle/guzzle.git",
+                "reference": "d281ed313b989f213357e3be1a179f02196ac99b"
+            },
+            "type": "library"
+        },
+        {
+            "name": "laravel/framework",
+            "version": "v12.1.0",
+            "type": "library"
+        },
+        {
+            "name": "psr/log",
+            "version": "3.0.2",
+            "type": "library"
+        }
+    ],
+    "packages-dev": [
+        {
+            "name": "phpunit/phpunit",
+            "version": "11.5.0",
+            "type": "library"
+        }
+    ],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "platform": {
+        "php": "^8.2"
+    },
+    "plugin-api-version": "2.6.0"
+}
