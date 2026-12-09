@@ -68,6 +68,10 @@ and in a URL's path too: `/reset-password/9f8e…` leaves as `/reset-password/[t
 breadcrumbs lose what raw SQL wrote into them, a database error keeps the driver's code ("General error: 1 no such
 table"), and under Octane each request starts with a clean trail. The service scrubs again.
 
+A key of a kind My Beast knows (Stripe, AWS, GitHub, Slack, OpenAI, Anthropic, Google, Telegram, Paddle, a private
+key, a JWT, My Beast's own) leaves as its kind, `[secret:stripe]`, before anything else: the issue says which key to
+rotate and where it was, and nothing of the key leaves.
+
 **Sending:**
 - An event goes to a spool file first, never the database (which may be what failed).
 - The spool is sent right after the response and after each queued job - two batches of 50, each with a 3 second

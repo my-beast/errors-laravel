@@ -12,6 +12,8 @@ use Closure;
  *
  * A host adds its own rules with Errors::scrubUsing(fn (string $text): string => …): a national
  * identity code in every spelling it is written, say.
+ *
+ * A key comes out first, named by its kind (KeyShapes: `[secret:stripe]`), so the service can say which one to rotate.
  */
 final class Scrubber
 {
@@ -45,7 +47,7 @@ final class Scrubber
 
     public static function text(?string $text, int $max = 2000): string
     {
-        $text = (string) $text;
+        $text = KeyShapes::mark((string) $text);
 
         foreach (self::PATTERNS as $pattern => $replacement) {
             $text = (string) preg_replace($pattern, $replacement, $text);
@@ -63,8 +65,8 @@ final class Scrubber
      */
     public static function sql(string $sql): string
     {
-        $sql = (string) preg_replace("/'(?:[^'\\\\]|\\\\.)*'/", '?', $sql);
-        $sql = (string) preg_replace('/"(?:[^"\\\\]|\\\\.)*"(?=\s*(?:,|\)|$))/', '?', $sql);
+        $sql = (string) preg_replace_callback("/'(?:[^'\\\\]|\\\\.)*'/", self::literal(...), $sql);
+        $sql = (string) preg_replace_callback('/"(?:[^"\\\\]|\\\\.)*"(?=\s*(?:,|\)|$))/', self::literal(...), $sql);
 
         return (string) preg_replace('/(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])/', '?', $sql);
     }
@@ -72,9 +74,22 @@ final class Scrubber
     /** What a message quotes becomes "?" - a database's own line ("Duplicate entry '…' for key …"), its numbers kept. */
     public static function quoted(string $text): string
     {
-        $text = (string) preg_replace("/'(?:[^'\\\\]|\\\\.)*'/", '?', $text);
+        $text = (string) preg_replace_callback("/'(?:[^'\\\\]|\\\\.)*'/", self::literal(...), $text);
 
-        return (string) preg_replace('/"(?:[^"\\\\]|\\\\.)*"/', '?', $text);
+        return (string) preg_replace_callback('/"(?:[^"\\\\]|\\\\.)*"/', self::literal(...), $text);
+    }
+
+    /**
+     * A quoted value as "?" - or, when it held a key, as the key's marker: "Duplicate entry [secret:stripe] for key ?"
+     * says what to rotate, and still nothing of the value.
+     *
+     * @param  array<int, string>  $match
+     */
+    private static function literal(array $match): string
+    {
+        $kinds = KeyShapes::kindsIn(KeyShapes::mark($match[0]));
+
+        return $kinds === [] ? '?' : implode(' ', array_map(fn (string $kind): string => "[secret:{$kind}]", $kinds));
     }
 
     /** Path plus query KEYS - "/properties?page=&sort=", the path's personal parts out. Values never leave the request. */
@@ -117,6 +132,11 @@ final class Scrubber
 
             if ($plain === '' || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $plain) === 1 || preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/', $plain) === 1) {
                 return $segment;
+            }
+
+            // A key in a path - a bot's token in Telegram's addresses - is named, not only hidden.
+            if (($marked = KeyShapes::mark($plain)) !== $plain) {
+                return $marked;
             }
 
             if (preg_match('/^[A-Za-z0-9_\-.=]{20,}$/', $plain) === 1 && preg_match('/[A-Za-z]/', $plain) === 1 && preg_match('/\d/', $plain) === 1) {

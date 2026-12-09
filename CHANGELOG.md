@@ -16,6 +16,13 @@
   minute.
 - `MYBEAST_ERRORS_DIED_JOBS=false` keeps no marks.
 
+**A key in an error.** Nothing to set: it changes by itself with the update.
+
+- A key in an error leaves as its kind, `[secret:stripe]`, never the key: Stripe, AWS, GitHub, Slack, OpenAI,
+  Anthropic, Google, Telegram and Paddle keys, a private key, a JWT and My Beast's own. Before any other rule, in
+  every text, source lines included, a quoted value in SQL (`Duplicate entry [secret:stripe] for key ?`) and a path's
+  segment. The issue then says which key to rotate and where it was.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

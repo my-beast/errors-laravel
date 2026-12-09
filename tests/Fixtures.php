@@ -21,6 +21,26 @@ final class Fixtures
         return json_decode((string) file_get_contents(self::schemaDir().'/fixtures/client-token.json'), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    /**
+     * The key shapes every scrubber of the family marks, and their examples (fixtures/secrets.json).
+     *
+     * @return array{patterns: array<string, string>, examples: list<array{kind: string, text: string, key: list<string|array{repeat: string, times: int}>}>, not_secrets: list<array{what: string, text: string, key: list<string|array{repeat: string, times: int}>}>, addresses: list<array{kind: string, url: string, path: string, key: list<string|array{repeat: string, times: int}>}>}
+     */
+    public static function secrets(): array
+    {
+        return json_decode((string) file_get_contents(self::schemaDir().'/fixtures/secrets.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * An example key of the secrets fixture, put together from its parts: no file holds it whole.
+     *
+     * @param  list<string|array{repeat: string, times: int}>  $parts
+     */
+    public static function keyOf(array $parts): string
+    {
+        return implode('', array_map(fn (string|array $part): string => is_string($part) ? $part : str_repeat($part['repeat'], $part['times']), $parts));
+    }
+
     /** @return list<string> the schema's complaints; empty when $data fits */
     public static function violations(mixed $data, string $schema): array
     {
