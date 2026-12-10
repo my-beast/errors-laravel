@@ -7,6 +7,7 @@ namespace MyBeast\Errors\Laravel\Queue;
 use DateTimeImmutable;
 use DateTimeZone;
 use MyBeast\Errors\Laravel\Capture\Contract;
+use MyBeast\Errors\Laravel\Capture\Server;
 
 /**
  * A job that died with its process, as an error event (schemas/v1/error-event.schema.json): `exception_class`
@@ -83,6 +84,9 @@ final class DiedEvent
             'internal' => false,
             'environment' => $environment,
             'release' => $release === null ? null : mb_substr($release, 0, 64),
+            // The server the job ran on, by the name its errors carry - written into the mark when the job started,
+            // never the sweeper's (Capture\Server: none on a person's own computer).
+            'server' => is_string($mark['server_name'] ?? null) ? Server::clean($mark['server_name']) : null,
             'fingerprint' => ['died', mb_substr($name, 0, 200)],
             'context' => array_filter([
                 'runtime' => array_filter([

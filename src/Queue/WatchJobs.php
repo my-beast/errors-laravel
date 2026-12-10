@@ -15,8 +15,10 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Event;
 use MyBeast\Errors\Laravel\Capture\Breadcrumbs;
+use MyBeast\Errors\Laravel\Capture\Contract;
 use MyBeast\Errors\Laravel\Capture\ErrorReporter;
 use MyBeast\Errors\Laravel\Capture\Release;
+use MyBeast\Errors\Laravel\Capture\Server;
 use MyBeast\Errors\Laravel\Errors;
 use MyBeast\Errors\Laravel\Transport\Flusher;
 use Throwable;
@@ -153,6 +155,7 @@ final class WatchJobs
             $connection = (string) $event->connectionName;
             $retryAfter = $config->get("queue.connections.{$connection}.retry_after");
             $timeout = $job->timeout();
+            $environment = (string) ($config->get('mybeast-errors.environment') ?? $this->app->environment());
 
             $this->reportedBefore = $this->reporter()?->lastReference();
             $this->marks->start(array_filter([
@@ -168,8 +171,12 @@ final class WatchJobs
                 'container_memory_mb' => $this->containerLimit(),
                 'worker_memory_mb' => $this->memory,
                 'died_before' => $diedBefore,
-                'environment' => (string) ($config->get('mybeast-errors.environment') ?? $this->app->environment()),
+                'environment' => $environment,
                 'release' => Release::current($config->get('mybeast-errors.release'), $this->app->basePath()),
+                // The name this server's errors carry (the contract's `server`), taken now: the sweep that reports a
+                // death may run elsewhere. None on a person's own computer. The mark's `server` is the machine's own
+                // name, for the sweep's rule only, and never sent.
+                'server_name' => Server::name((array) $config->get('mybeast-errors', []), Contract::environment($environment)),
                 'php' => PHP_VERSION,
                 'laravel' => $this->app->version(),
             ], fn (mixed $value): bool => $value !== null));

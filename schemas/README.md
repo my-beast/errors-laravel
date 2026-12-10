@@ -155,6 +155,8 @@ by `mybeast:errors-flush`, as an event on `/v1/errors`:
   `retry_after`, `stopping` (the signal its worker was told to stop by), `pid`, `found_by` (`worker`, `flush`). Any
   of them may be missing. Never the machine's name: the mark keeps it, for telling its own server's marks from
   another's. `context.breadcrumbs`: the job's last steps the mark kept, up to 20.
+- `server`, as on any event ("Which server"): the server the job ran on, by the name its errors carry, written into
+  the mark when the job started - never the name of whoever found the mark. None from a person's own computer.
 - A project takes them once its admin turns on "Jobs that died" in its Errors settings. Until then each is dropped at
   the door and counted in `filtered`, as a filter's drop is.
 

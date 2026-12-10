@@ -165,6 +165,43 @@ final class DiedJobsTest extends TestCase
         $this->assertStringNotContainsString('worker-7', (string) json_encode($fake->last()));
     }
 
+    public function test_a_died_job_names_the_server_it_ran_on_not_the_one_that_found_it(): void
+    {
+        // The scheduler's flush, on a server of another name, finds the mark.
+        $this->app['config']->set('mybeast-errors.server', 'scheduler-1');
+        $fake = Errors::fake();
+        $this->mark(['server' => 'ip-10-0-3-17', 'server_name' => 'worker-3', 'timeout' => 120, 'started_at' => microtime(true) - 200]);
+
+        $this->assertSame(1, $this->sweep());
+
+        $event = $fake->last();
+        $this->assertSame('worker-3', $event['server'], 'the name its errors carried when the job started');
+        $this->assertStringNotContainsString('ip-10-0-3-17', (string) json_encode($event), 'the machine\'s own name stays in the mark');
+        $this->assertSame([], Fixtures::violations($event, 'error-event.schema.json'));
+
+        // A mark an older package left names none: the death names none either, never the sweeper's.
+        $this->mark(['server' => 'ip-10-0-3-17', 'timeout' => 120, 'started_at' => microtime(true) - 200]);
+        $this->assertSame(1, $this->sweep());
+        $this->assertNull($fake->last()['server']);
+    }
+
+    public function test_a_running_job_s_mark_keeps_the_name_its_errors_carry(): void
+    {
+        $this->app['config']->set('mybeast-errors.server', 'worker-3');
+        Errors::fake();
+        dispatch(new LooksAtItsMark);
+        $this->work();
+        $this->assertSame(['worker-3', JobMarks::server()], [LooksAtItsMark::$seen['server_name'] ?? null, LooksAtItsMark::$seen['server'] ?? null]);
+
+        // A person's own computer sends no name, whatever the machine is called.
+        $this->app['config']->set('mybeast-errors.server', null);
+        $this->app['config']->set('mybeast-errors.environment', 'local');
+        dispatch(new LooksAtItsMark);
+        $this->work();
+        $this->assertIsArray(LooksAtItsMark::$seen);
+        $this->assertArrayNotHasKey('server_name', LooksAtItsMark::$seen);
+    }
+
     public function test_a_job_past_its_timeout_says_so(): void
     {
         $fake = Errors::fake();
