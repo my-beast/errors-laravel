@@ -63,6 +63,19 @@
         "release": { "type": ["string", "null"], "maxLength": 64, "description": "Picks the source maps." },
         "env": { "type": ["string", "null"], "pattern": "^[a-z0-9_-]{1,32}$", "description": "Read only without a token." },
         "recording_id": { "type": ["string", "null"], "pattern": "^[0-9a-fA-F-]{36}$" },
-        "recording_at_ms": { "type": ["integer", "null"], "minimum": 0 }
+        "recording_at_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "old_page": {
+            "type": ["object", "null"],
+            "required": ["by"],
+            "properties": {
+                "by": {
+                    "enum": ["vite", "webpack", "import", "css", "turbopack"],
+                    "description": "How it was known: Vite's own event (`vite:preloadError`), webpack's or Turbopack's `ChunkLoadError`, the browser's words for a module it couldn't import, or a stylesheet that didn't load."
+                },
+                "file": { "type": ["string", "null"], "maxLength": 500, "description": "The file it couldn't load: a path on the page's own origin, else the whole address; never a query." },
+                "reloaded": { "type": ["boolean", "null"], "description": "True when the page reloaded itself for it (`reloadOldPages`)." }
+            },
+            "description": "The page couldn't load a file of its own code: most often a page still on a release a deploy removed the files of. The page's release is `release`. Sent once a page load."
+        }
     }
 }

@@ -16,6 +16,12 @@ final class BrowserReport
 
     private const LEVELS = ['warning', 'error', 'fatal'];
 
+    /** How a page knew it couldn't load a file of its own code (`old_page.by`). */
+    private const OLD_PAGES = ['vite', 'webpack', 'import', 'css', 'turbopack'];
+
+    /** What `old_page` holds: another field in it is no refusal, as at the service, and isn't passed on. */
+    private const OLD_PAGE = ['by', 'file', 'reloaded'];
+
     /** What a page's report may hold several of, and how many (the service's own caps). */
     private const LISTS = ['breadcrumbs' => 30, 'causes' => 4, 'fingerprint' => 10];
 
@@ -25,7 +31,7 @@ final class BrowserReport
      */
     public const PASSED_ON = [
         'event_id', 'name', 'message', 'kind', 'level', 'url', 'stack', 'component', 'component_stack', 'causes', 'breadcrumbs', 'tags',
-        'fingerprint', 'release', 'recording_id', 'recording_at_ms',
+        'fingerprint', 'release', 'recording_id', 'recording_at_ms', 'old_page',
     ];
 
     public const NOT_PASSED_ON = ['env'];
@@ -100,7 +106,30 @@ final class BrowserReport
             $bad[] = 'recording_at_ms';
         }
 
+        if (! self::oldPageFits($report['old_page'] ?? null)) {
+            $bad[] = 'old_page';
+        }
+
         return array_values(array_unique($bad));
+    }
+
+    /** A page still on an old release: how it knew (`by`), the file it couldn't load, whether it reloaded. */
+    private static function oldPageFits(mixed $page): bool
+    {
+        if ($page === null) {
+            return true;
+        }
+
+        if (! is_array($page) || ($page !== [] && array_is_list($page))) {
+            return false;
+        }
+
+        $file = $page['file'] ?? null;
+        $reloaded = $page['reloaded'] ?? null;
+
+        return in_array($page['by'] ?? null, self::OLD_PAGES, true)
+            && ($file === null || (is_string($file) && mb_strlen($file) <= 500))
+            && ($reloaded === null || is_bool($reloaded));
     }
 
     /**
@@ -111,6 +140,12 @@ final class BrowserReport
      */
     public static function known(array $report): array
     {
-        return array_intersect_key($report, array_flip(self::PASSED_ON));
+        $known = array_intersect_key($report, array_flip(self::PASSED_ON));
+
+        if (is_array($known['old_page'] ?? null)) {
+            $known['old_page'] = array_intersect_key($known['old_page'], array_flip(self::OLD_PAGE));
+        }
+
+        return $known;
     }
 }

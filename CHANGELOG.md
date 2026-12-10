@@ -29,6 +29,12 @@ so) or `failed`. A job that works on try 2 or later leaves a note, sent by the f
 (`schemas/v1/job-recoveries.schema.json`) - never from the job itself, never counted against the month. A service from
 before that door answers 404: the notes are then dropped. `MYBEAST_ERRORS_JOBS=false` turns it off.
 
+**A page left on an old release.** Nothing changes until a page's `@mybeast/errors` sends it.
+
+- The receive route takes a page's `old_page` (a page still on an old release that couldn't load a file of its own
+  code, `@mybeast/errors`' `reloadOldPages`) and passes on its `by`, `file` and `reloaded`, checked as the service
+  checks them. Another field inside it is no refusal, as at the service, and isn't passed on.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

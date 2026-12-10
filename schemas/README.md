@@ -28,6 +28,21 @@ the SDK drops them and says so once a month. A page's error past it is answered 
 
 Recordings are sessions.my-beast.com's (its own `schemas/`).
 
+## A page on an old release
+
+A page opened before a deploy runs the release it was opened on; when it then loads a part of the app it hasn't loaded
+yet and the deploy removed that release's files, the load fails. The page's report says so with `old_page` (`by`,
+`file`, `reloaded`), once a page load; its `release` is the page's own.
+
+- When another release began in that environment (a deploy said it went live, else it was first heard) before the
+  report, the page was an old one: every such report of the release goes to one issue, "Pages still on release … after a
+  deploy" (the fingerprint `mybeast|old-page|<release>`), with the tag `reloaded: yes|no`. It is never a regression of
+  another issue, tells nobody it opened unless the project's Errors settings say so, and resolves itself an hour after
+  its last report.
+- With no newer release, or no release, the report goes where its error always went, `old_page` kept beside it: the
+  release itself may lack the file.
+- A project's own rule that drops "ChunkLoadError" meets the report as the page sent it, first.
+
 ## A page's errors, received by the host
 
 A host may receive its pages' errors at its own address, write them down there first, and pass them on
