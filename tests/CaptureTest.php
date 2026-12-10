@@ -142,7 +142,9 @@ final class CaptureTest extends TestCase
         // Where a value could leak - not the random event id or a frame's line, which may hold "850" by chance.
         $sent = (string) json_encode([$event['message'], $event['request_url'], $event['context']['request'], $event['context']['breadcrumbs'] ?? []]);
         $this->assertStringNotContainsString('850', $sent);
-        $this->assertStringNotContainsString('jane', (string) json_encode($event));
+        $this->assertStringNotContainsString('jane', $sent);
+        // And the address itself nowhere in the event: a frame's file is a path, and "jane" alone is in /Users/jane.
+        $this->assertStringNotContainsString('jane@example.com', (string) json_encode($event));
     }
 
     public function test_a_recorded_request_s_error_names_the_moment_in_the_recording(): void

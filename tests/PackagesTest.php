@@ -79,8 +79,9 @@ final class PackagesTest extends TestCase
             ['name' => 'laravel/framework', 'version' => 'v12.1.0', 'direct' => true],
             ['name' => 'psr/log', 'version' => '3.0.2'],
         ]], $read['packages'], 'what runs in production');
-        $this->assertStringNotContainsString('token', (string) json_encode($read), 'an address, a token in it: never sent');
-        $this->assertStringNotContainsString('acme.test', (string) json_encode($read));
+        // The fixture's own token and host, not a word: what was read is named by its path, and a folder may be called anything.
+        $this->assertStringNotContainsString('ci-token-1234', (string) json_encode($read), 'an address, a token in it: never sent');
+        $this->assertStringNotContainsString('git.acme.test', (string) json_encode($read));
 
         $dev = Lockfiles::read(self::locks().'/composer', dev: ['composer', 'npm'])['packages'];
         $this->assertSame(['name' => 'phpunit/phpunit', 'version' => '11.5.0', 'direct' => true, 'dev' => true], $dev['composer'][3] ?? null);
