@@ -142,7 +142,7 @@ final readonly class ServiceClient
             if ($refused instanceof Response) {
                 $said = $refused->json('message');
 
-                throw new PackagesRefused(is_string($said) ? $said : 'The service took no package list ('.$refused->status().').', $refused->status(), $e);
+                throw new PackagesRefused(is_string($said) ? $said : 'It answered '.$refused->status().'.', $refused->status(), $e);
             }
 
             throw $e;

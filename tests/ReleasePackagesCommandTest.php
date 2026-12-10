@@ -138,7 +138,7 @@ final class ReleasePackagesCommandTest extends TestCase
             ->push(['version' => 'r-7', 'environment' => 'production', 'notified' => 0]);
 
         $this->artisan('mybeast:errors-release', ['--release' => 'r-7'])
-            ->expectsOutputToContain('The service took no package list: The service took no package list (413).')
+            ->expectsOutputToContain('The service took no package list: It answered 413. The release goes without it.')
             ->assertSuccessful();
 
         Http::assertSentCount(2);
