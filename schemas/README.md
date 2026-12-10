@@ -87,7 +87,8 @@ by `mybeast:errors-flush`, as an event on `/v1/errors`:
 - `context.died`, what the mark knew: `how` (`killed`, `timed_out`, `exited`, `fatal`, `stopped`), `ran_seconds`,
   `started_at`, `last_seen_at`, `memory_start_mb`, `memory_mb` (at its last step), `peak_mb`, `memory_limit_mb`
   (PHP's; none: no limit), `container_memory_mb`, `worker_memory_mb` (the worker's `--memory`), `timeout`,
-  `retry_after`, `stopping` (the signal its worker was told to stop by), `pid`, `server`, `found_by` (`worker`,
-  `flush`). Any of them may be missing. `context.breadcrumbs`: the job's last steps the mark kept, up to 20.
+  `retry_after`, `stopping` (the signal its worker was told to stop by), `pid`, `found_by` (`worker`, `flush`). Any
+  of them may be missing. Never the machine's name: the mark keeps it, for telling its own server's marks from
+  another's. `context.breadcrumbs`: the job's last steps the mark kept, up to 20.
 - A project takes them once its admin turns on "Jobs that died" in its Errors settings. Until then each is dropped at
   the door and counted in `filtered`, as a filter's drop is.

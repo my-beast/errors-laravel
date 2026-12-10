@@ -160,7 +160,9 @@ final class DiedJobsTest extends TestCase
 
         $this->mark(['server' => 'worker-7', 'timeout' => 120, 'started_at' => microtime(true) - 200]);
         $this->assertSame(1, $this->sweep());
-        $this->assertSame('worker-7', $fake->last()['context']['died']['server']);
+        // The machine's name stays in the mark, for this rule: a laptop's is its owner's more often than not.
+        $this->assertArrayNotHasKey('server', $fake->last()['context']['died']);
+        $this->assertStringNotContainsString('worker-7', (string) json_encode($fake->last()));
     }
 
     public function test_a_job_past_its_timeout_says_so(): void

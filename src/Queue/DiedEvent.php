@@ -59,7 +59,8 @@ final class DiedEvent
             'retry_after' => self::number($mark['retry_after'] ?? null),
             'stopping' => self::text($mark['stopping'] ?? null),
             'pid' => self::number($mark['pid'] ?? null),
-            'server' => self::text($mark['server'] ?? null),
+            // Not the machine's name: the mark keeps it for the sweep's rule, and a laptop's is its owner's more often
+            // than not. The id below hashes it, which tells nothing of it.
             'found_by' => $foundBy,
         ], fn (mixed $value): bool => $value !== null);
 
