@@ -176,9 +176,20 @@ final class StackTraceBuilder
             'file' => $this->relative($file),
             'abs_file' => $file,
             'line' => $line,
-            'function' => $function,
+            'function' => $function === null ? null : $this->closureFromRoot($function),
             'in_app' => $this->inApp($file),
         ];
+    }
+
+    /**
+     * PHP 8.4 names a closure at a file's top - a route file's - with the file's path
+     * ({closure:/var/www/releases/42/routes/web.php:97}, and a closure inside it with that name inside its own): said
+     * from the app's root, as the frame's file is, it reads the same in every folder the app runs from - each release
+     * folder a deploy tool makes, each server's own. A closure inside a function or a method is named by it, no path.
+     */
+    private function closureFromRoot(string $function): string
+    {
+        return str_replace('{closure:'.rtrim($this->basePath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR, '{closure:', $function);
     }
 
     /** @return array{start: int, pre: list<string>, line: string, post: list<string>}|null */

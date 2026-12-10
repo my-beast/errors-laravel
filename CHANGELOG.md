@@ -74,6 +74,14 @@ Until now only the scheduler's report named the host, always. README: "Which ser
   worker with no scheduler and a quiet queue, the error of a job that failed for good waited for the next job. Between
   jobs nothing is read when nothing waits, and a service that is away is not asked again within its quiet minute.
 
+**A closure in a route file, one issue wherever the app lives.** Nothing to set: it changes by itself with the update.
+PHP 8.4 names a closure at a file's top - a route's in `routes/web.php`, a scheduled one or a command in
+`routes/console.php`, one in `bootstrap/app.php` - with the file's absolute path. A frame now names it from the app's
+root, as it names its file: `{closure:routes/web.php:97}`, not `{closure:/var/www/releases/42/routes/web.php:97}`.
+With the path, every release folder a deploy tool makes (Envoyer, Deployer) and every server that keeps the app in a
+folder of its own made the same error a new issue, and no regression was found. Errors now groups the older packages'
+names the same way too.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.
