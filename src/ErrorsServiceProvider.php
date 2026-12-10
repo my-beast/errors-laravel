@@ -202,6 +202,7 @@ final class ErrorsServiceProvider extends ServiceProvider
         Headroom::arm(max(0, (int) config('mybeast-errors.out_of_memory_room_mb', 16)) * 1048576);
 
         $this->bootBreadcrumbs();
+        Queue\WatchJobs::listen($this->app);
 
         // With MYBEAST_ERRORS_SENDS=nothing the reports are in the record at home and nothing waits to be sent.
         if (! $this->app->make(Errors::class)->sending()) {

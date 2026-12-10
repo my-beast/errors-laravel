@@ -139,4 +139,12 @@ return [
 
     'sourcemaps_path' => env('MYBEAST_ERRORS_SOURCEMAPS_PATH', storage_path('app/private/sourcemaps')),
     'fonts' => [],
+
+    /*
+     * A queued job whose process dies with it - killed past a memory limit by the kernel or a container, past its
+     * --timeout by its own worker, by a stop that did not wait - raises no error. While a job runs, a small file in
+     * the spool's `running` folder says so; a worker's start and the minutely flush report each one whose process is
+     * gone, once. false: no such file, no such report.
+     */
+    'died_jobs' => (bool) env('MYBEAST_ERRORS_DIED_JOBS', true),
 ];

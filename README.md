@@ -97,6 +97,19 @@ the scheduler's minutely flush. Errors then says so when a task did not run, fai
 to add to your schedule, no heartbeat to set up per task. No names of people, and nothing a task printed.
 `MYBEAST_ERRORS_TASKS=false` leaves the scheduler unwatched.
 
+**A job whose process died is reported too.** A queued job killed while it ran - past its container's memory, past
+`--timeout`, by a stop that didn't wait, by `exit()` in its code - raises no error, so there was nothing to report.
+While a job runs the SDK keeps a small mark in the spool's `running/` folder (the job's class, its try, its queue,
+when it started, its memory at its last step and its last steps - never its payload); when the job ends, however it
+ends, the mark goes. A mark whose process is gone is reported once, at the next worker's start or by
+`mybeast:errors-flush`: "Died while running App\Jobs\ImportFeed (try 2): the process was killed and raised no error. It
+ran at least 41 s and held 512 MB at its last step". A job still running is never reported: on its own server its
+process holds a lock; a mark of another server's, in a spool on a shared volume, only once it is older than its
+timeout and a minute. Laravel's `MaxAttemptsExceededException` for such a job says how many of its tries died. In a
+container the spool belongs on a volume (`MYBEAST_ERRORS_SPOOL_PATH`), so the next container finds what the last
+one left. Errors shows them once the project turns on "Jobs that died" in its settings.
+`MYBEAST_ERRORS_DIED_JOBS=false` keeps no marks.
+
 **A Livewire page is named by its component.** Every Livewire page - a whole Filament panel - posts to one route,
 so by the route alone every error of a back office happened in "the same place". The SDK reads which component the
 request is for and which method it calls (`livewire admin.orders-table::delete`): names from your own code, never

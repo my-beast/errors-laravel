@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Log;
 use MyBeast\Errors\Laravel\Errors;
+use MyBeast\Errors\Laravel\Queue\DeadJobs;
 use MyBeast\Errors\Laravel\Transport\CatchUp;
 use MyBeast\Errors\Laravel\Transport\TaskFlusher;
 use MyBeast\Errors\Laravel\Transport\TransportFailed;
@@ -42,6 +43,9 @@ final class FlushCommand extends Command
         if ($scheduled) {
             $catchUp->scheduled();
         }
+
+        // Queued jobs whose process died with them: reported once, here as at a worker's start (Queue\DeadJobs).
+        $this->laravel->make(DeadJobs::class)->sweep('flush');
 
         $this->info('Sent '.$errors->flush().' error event(s).');
 

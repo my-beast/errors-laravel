@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**A job whose process died.** This changes by itself with the update; Errors shows them once the project turns on
+"Jobs that died" in its settings.
+
+- A queued job killed while it ran - out of its container's memory, past `--timeout`, by a stop that didn't wait,
+  by `exit()` - left nothing until now. While a job runs the SDK keeps a mark in the spool (`running/`), gone when
+  the job ends in any way; a mark whose process is gone is reported once, at the next worker's start or by
+  `mybeast:errors-flush`, as `JobDied`: "Died while running App\Jobs\ImportFeed (try 2): the process was killed and
+  raised no error", with how long it ran and its memory at its last step. One issue a job.
+- Laravel's `MaxAttemptsExceededException` for a job whose tries died says how many (`died_before`).
+- A job still running is never reported: its process holds a lock on the mark (`flock`), which the kernel lets go
+  when the process dies. A mark of another server's (a spool on a shared volume) waits for the job's timeout and a
+  minute.
+- `MYBEAST_ERRORS_DIED_JOBS=false` keeps no marks.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

@@ -66,3 +66,28 @@ SDK answers 0 without asking); erasing again answers 0. An erasure's audit row n
 | `PUT /api/v1/releases/{version}/files/{sourcemap\|font}/{name}` | A release's source map (or font), the raw bytes | 201 `{"name", "size", "sha256"}` |
 | `DELETE /api/v1/subjects/{subject}` | Every error event of the person (the identity's subject), their notices, and their entries in webhook deliveries | 200 `{"erased": n}` |
 | `DELETE /api/v1/accounts/{account}` | Every error event of the account (the identity's account), whoever it happened to, and its people in webhook deliveries | 200 `{"erased": n}` |
+
+## A job that died
+
+A queued job whose process ended while it ran - killed by the kernel or its container past its memory, by its worker
+past `--timeout`, by a stop that didn't wait, or by `exit()` in its code - raises no error. mybeast/errors-laravel
+leaves a mark while each job runs, and a mark whose process is gone is reported once, at the next worker's start or
+by `mybeast:errors-flush`, as an event on `/v1/errors`:
+
+- `exception_class` and its one exception's `class` are `JobDied`, a word the contract keeps for it (as `Message` is
+  a report in words); no frames; `level` `fatal`; `transaction` `job <class>`; `fingerprint` `["died", <class>]`, so
+  a job's deaths are one issue, whatever ended them. The same death has the same `event_id`: reported again, it is a
+  duplicate.
+- `message`: "Died while running App\Jobs\ImportFeed (try 2): the process was killed and raised no error. It ran at
+  least 41 s and held 512 MB at its last step". Its issue's title is the job's alone: "Died while running
+  App\Jobs\ImportFeed".
+- `context.job` as any of the job's errors carries it (`name`, `queue`, `connection`, `attempt`, `max_tries`), and
+  `died_before`: how many of its earlier tries this server saw die. The job's other errors carry `died_before` too -
+  Laravel's `MaxAttemptsExceededException` above all, how a job that kept dying ends.
+- `context.died`, what the mark knew: `how` (`killed`, `timed_out`, `exited`, `fatal`, `stopped`), `ran_seconds`,
+  `started_at`, `last_seen_at`, `memory_start_mb`, `memory_mb` (at its last step), `peak_mb`, `memory_limit_mb`
+  (PHP's; none: no limit), `container_memory_mb`, `worker_memory_mb` (the worker's `--memory`), `timeout`,
+  `retry_after`, `stopping` (the signal its worker was told to stop by), `pid`, `server`, `found_by` (`worker`,
+  `flush`). Any of them may be missing. `context.breadcrumbs`: the job's last steps the mark kept, up to 20.
+- A project takes them once its admin turns on "Jobs that died" in its Errors settings. Until then each is dropped at
+  the door and counted in `filtered`, as a filter's drop is.
