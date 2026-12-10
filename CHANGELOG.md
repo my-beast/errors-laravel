@@ -67,6 +67,13 @@ Until now only the scheduler's report named the host, always. README: "Which ser
   4xx jumped after a release. Never a path, an id or who it was; never counted against the month.
 - About 1.5 µs before the response and 3 µs after it per request, 3 µs per queued job (README, "Counts").
 
+**A failed job's error at once.** This changes by itself with the update.
+
+- A queued job's own exception goes before the worker takes the next job. Laravel reports it once the job has ended,
+  after the send that follows each job, so it went with the end of the next job or the minutely flush - and on a
+  worker with no scheduler and a quiet queue, the error of a job that failed for good waited for the next job. Between
+  jobs nothing is read when nothing waits, and a service that is away is not asked again within its quiet minute.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

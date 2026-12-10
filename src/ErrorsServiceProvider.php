@@ -222,6 +222,8 @@ final class ErrorsServiceProvider extends ServiceProvider
         // with it, where no scheduler runs the minutely flush, what that would have sent.
         $this->app->terminating(fn () => $this->afterWork($this->ranARequest() ? 'request' : 'command'));
         Event::listen([JobProcessed::class, JobFailed::class], fn () => $this->afterWork('job'));
+        // A failed job's own error, reported once the job has ended: before the worker goes for the next job.
+        Queue\SendBeforeNextJob::listen($this->app);
         $this->sendWhenTheProcessDies();
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
