@@ -269,6 +269,31 @@ request kept).
 A job run on the sync queue inside a request is measured on its own and also counts in the request. With performance off,
 nothing is hooked at all.
 
+## Counts: how many requests a fix met
+
+```dotenv
+# MYBEAST_ERRORS_COUNTS=false   on while errors are sent; false counts nothing
+```
+
+While errors are sent, the SDK counts exactly what your app served and ran, minute by minute
+(`schemas/v1/counts.schema.json`), so Errors can say "Confirmed fixed: 1,240 requests to POST /orders since release 2,
+where 1 in 40 used to fail" and when a route's 422s jumped after a release:
+- every request by its route - its method and pattern (`POST /orders`, `GET /posts/{post}`), never its URL; a
+  Livewire call by its component; the requests no route answered (a 404, a 405) together, with no path at all;
+- and by its status: each 4xx by itself (422, 419, 404, 403, 405, 429…), the others as 2xx, 3xx, 5xx;
+- every attempt of a queued job by its class: processed or failed;
+- the release it ran in. Never a path, an id, a header, a body or who it was.
+
+The SDK's own routes are not counted. Counts are summed in the process, written after the response has gone out (a
+worker's job: right after it) as one line appended to the minute's file, and `mybeast:errors-flush` sends each minute
+that ended as one batch - or, on a server with no scheduler, the end of a later request does ("Sending", above). They
+never count against your month's events.
+
+**What it costs:** about 1.5 µs before the response (Laravel's `RequestHandled` event reaching the counter) and 3 µs
+after it (one append under a lock) per request; about 3 µs per queued job. A whole request to a route that answers a
+word took 152 µs with counting and 144 µs without (Linux, PHP 8.4 with opcache; the median of 7 rounds of 1,000).
+The minutely flush sums a minute of 60,000 requests (a 1.9 MB file) in about 30 ms.
+
 ## The browser's config
 
 ```php

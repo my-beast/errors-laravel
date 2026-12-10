@@ -153,6 +153,19 @@ return [
         'spool_path' => env('MYBEAST_ERRORS_JOBS_SPOOL_PATH', storage_path('app/private/mybeast-errors-jobs')),
     ],
 
+    /*
+     * Exact counts, for the service's "Confirmed fixed" and a route's 4xx after a release: every request by its
+     * route's pattern ("POST /orders", "GET /posts/{post}" - never a path with its ids; the requests no route answered
+     * in one bucket, with no path at all) and its status (each 4xx by itself; 2xx, 3xx and 5xx as classes), every
+     * attempt of a queued job by its class, minute by minute. Summed in the process, written after the response, sent
+     * every minute by mybeast:errors-flush; never counted against the month. On while errors are sent; false: nothing
+     * is counted.
+     */
+    'counts' => [
+        'enabled' => (bool) env('MYBEAST_ERRORS_COUNTS', true),
+        'spool_path' => env('MYBEAST_ERRORS_COUNTS_SPOOL_PATH', storage_path('app/private/mybeast-errors-counts')),
+    ],
+
     'sourcemaps_path' => env('MYBEAST_ERRORS_SOURCEMAPS_PATH', storage_path('app/private/sourcemaps')),
     'fonts' => [],
 

@@ -7,6 +7,7 @@ namespace MyBeast\Errors\Laravel\Console;
 use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Log;
+use MyBeast\Errors\Laravel\Counts\Counting;
 use MyBeast\Errors\Laravel\Errors;
 use MyBeast\Errors\Laravel\Queue\DeadJobs;
 use MyBeast\Errors\Laravel\Transport\CatchUp;
@@ -76,6 +77,13 @@ final class FlushCommand extends Command
 
         if ($recovered > 0) {
             $this->info('Sent '.$recovered.' note(s) of jobs that worked on a later try.');
+        }
+
+        // The minutes of exact counts that ended (Counts\Counter).
+        $minutes = Counting::flush($this->laravel);
+
+        if ($minutes > 0) {
+            $this->info('Sent '.$minutes.' minute(s) of request and job counts.');
         }
 
         return self::SUCCESS;

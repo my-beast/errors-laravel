@@ -59,6 +59,14 @@ Until now only the scheduler's report named the host, always. README: "Which ser
   says so. A lock file that can't be read is said and left out; a list the service refuses is said, and the release
   is said live again without it. A service that doesn't read packages yet ignores them.
 
+**Counts.** On by itself with the update, while errors are sent; `MYBEAST_ERRORS_COUNTS=false` switches it off.
+
+- Every request is counted by its route's pattern and its status (each 4xx by itself), every queued job's attempt by
+  its class and how it ended, minute by minute, and sent every minute to `POST /v1/counts`
+  (`schemas/v1/counts.schema.json`): Errors says from them whether a fix held ("Confirmed fixed") and when a route's
+  4xx jumped after a release. Never a path, an id or who it was; never counted against the month.
+- About 1.5 µs before the response and 3 µs after it per request, 3 µs per queued job (README, "Counts").
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

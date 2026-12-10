@@ -141,6 +141,7 @@ final class ErrorsServiceProvider extends ServiceProvider
             $app->make(ReceivedFlusher::class),
             (int) ($config()['catch_up_seconds'] ?? 15),
             $app->make(Transport\JobFlusher::class),
+            $app->make(Transport\CountFlusher::class),
         ));
 
         // What the scheduler ran waits in a spool of its own too (Tasks\TaskRecorder).
@@ -171,6 +172,9 @@ final class ErrorsServiceProvider extends ServiceProvider
 
         // Notes of jobs that worked on a later try wait in a spool of their own (Jobs\Retries).
         Jobs\Retries::bind($this->app);
+
+        // Exact counts of requests and jobs wait in a spool of their own (Counts\Counting).
+        Counts\Counting::register($this->app, $config);
     }
 
     public function boot(): void
@@ -233,6 +237,8 @@ final class ErrorsServiceProvider extends ServiceProvider
         }
 
         Jobs\Retries::listen($this->app);
+
+        Counts\Counting::listen($this->app);
     }
 
     /**

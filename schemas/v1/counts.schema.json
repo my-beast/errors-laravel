@@ -1,0 +1,107 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "mybeast-errors:schemas/v1/counts.schema.json",
+    "title": "Request and job counts, v1 (server SDKs)",
+    "description": "Exact counts of what a host served and ran, minute by minute: POST /v1/counts with this body (gzip with Content-Encoding: gzip), Authorization: Bearer <server secret>. Every request by its route's pattern and its status, every job attempt by its class and how it ended - counts, never a path, an id or a value. Sent by the SDK's minutely flush, off the request's path. Never counted against the month. Answered 202 {\"accepted\": n, \"duplicates\": n, \"refused\": [{\"name\": <route or class>, \"reason\": <words>}]}: a batch whose id was taken before is all duplicates; a refused entry never fits and is not sent again. The service keeps them by environment, release, route, status and hour, for as many days as the project keeps events.",
+    "type": "object",
+    "required": [
+        "id",
+        "environment",
+        "counts"
+    ],
+    "additionalProperties": false,
+    "properties": {
+        "id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "The batch, given when the SDK summed it: sent again (an answer that never came), it is not counted twice."
+        },
+        "environment": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,32}$"
+        },
+        "counts": {
+            "type": "array",
+            "maxItems": 5000,
+            "items": {
+                "type": "object",
+                "required": [
+                    "minute",
+                    "kind",
+                    "name",
+                    "status",
+                    "count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "minute": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "The minute they ended in (UTC, seconds 00). Older than the project keeps events: refused; ahead of the service's clock: placed at now."
+                    },
+                    "release": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 64,
+                        "description": "The release that served them. Requests are told apart by release: what a fix's release served against what the releases before it did."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "request",
+                            "job"
+                        ]
+                    },
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 255,
+                        "description": "A request's route: its method and URI pattern (\"POST /orders\", \"GET /posts/{post}\"), or a Livewire update by its component (\"LIVEWIRE admin.orders-table\"); null for requests no route answered, all in one, with no path. A job's class (\"App\\\\Jobs\\\\SendInvoice\")."
+                    },
+                    "status": {
+                        "type": "string",
+                        "pattern": "^([1235]xx|4[0-9]{2}|processed|failed)$",
+                        "description": "A request's status: each 4xx exactly, the others as their class (1xx, 2xx, 3xx, 5xx). A job attempt: processed, or failed (it threw, or failed itself)."
+                    },
+                    "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000000
+                    }
+                },
+                "if": {
+                    "properties": {
+                        "kind": {
+                            "const": "job"
+                        }
+                    }
+                },
+                "then": {
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "status": {
+                            "enum": [
+                                "processed",
+                                "failed"
+                            ]
+                        }
+                    }
+                },
+                "else": {
+                    "properties": {
+                        "status": {
+                            "pattern": "^([1235]xx|4[0-9]{2})$"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -43,6 +43,8 @@ final class CatchUp
         private readonly int $every,
         /** Notes of jobs that worked on a later try (Jobs\Retries). */
         private readonly ?JobFlusher $jobs = null,
+        /** Minutes of exact counts (Counts\Counting). */
+        private readonly ?CountFlusher $counts = null,
     ) {}
 
     /** The scheduler runs the flush here: the ends of requests leave the rest to it. */
@@ -111,6 +113,13 @@ final class CatchUp
             }
 
             if ($this->jobs !== null && $this->jobs->waiting() > 0 && $this->jobs->flush(self::TIMEOUT, maxBatches: 2) === 0) {
+                $this->wait($now);
+
+                return;
+            }
+
+            // The minutes of counts that ended (Counts\Counter): two at most.
+            if ($this->counts !== null && $this->counts->waiting($now) > 0 && $this->counts->flush(self::TIMEOUT, maxBatches: 2, now: $now) === 0) {
                 $this->wait($now);
             }
         } catch (TransportFailed $e) {

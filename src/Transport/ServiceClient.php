@@ -102,6 +102,23 @@ final readonly class ServiceClient
     }
 
     /**
+     * A minute's exact counts of requests and jobs to POST /v1/counts, gzip (schemas/v1/counts.schema.json); answered
+     * like errors, per entry - a batch whose id the service took before is all duplicates.
+     *
+     * @param  array<string, mixed>  $batch
+     * @return array{accepted: int, duplicates: int, refused: list<array{name: ?string, reason: string}>}
+     */
+    public function sendCounts(array $batch, int $timeout): array
+    {
+        $body = (string) gzencode((string) json_encode($batch, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+
+        return $this->batch(fn (PendingRequest $http) => $http
+            ->withHeaders(['Content-Encoding' => 'gzip'])
+            ->withBody($body, 'application/json')
+            ->post($this->url.'/v1/counts'), $timeout);
+    }
+
+    /**
      * POST /v1/checkins (schemas/v1/checkin.schema.json): this host can reach the service. It answers who it heard,
      * {"heard": true, "project": slug, "environment": name}.
      *

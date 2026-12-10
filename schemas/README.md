@@ -17,6 +17,7 @@ SDKs. Paths are below `MYBEAST_ERRORS_URL` (`…/errors`).
 | `v1/checkin.schema.json` | A host saying it can reach the service (`POST /v1/checkins`): its scheduler's hourly beat, or - `by` - the end of a request, a job or a command on a host with no scheduler |
 | `v1/task-report.schema.json` | What a host's scheduler ran, and what its schedule holds (`POST /v1/tasks`, up to 200 runs, gzip) |
 | `v1/job-recoveries.schema.json` | Queued jobs that failed a try and worked on a later one (`POST /v1/jobs`, up to 200 notes, gzip): never counted against the month; a failed try's own event says how it ended (`context.job.ended`, `retry_in`) |
+| `v1/counts.schema.json` | Exact counts of what a host served and ran, minute by minute: requests by route pattern and status, queued jobs' attempts by class (`POST /v1/counts`, a minute of a server a batch, up to 5,000 entries, gzip) |
 | `v1/webhook.schema.json` | What the service asks a host to do (`issue.notify`), and how it is signed |
 | `v1/release.schema.json` | A release went live in an environment, and the packages its lock files name (`POST /api/v1/releases`) |
 
@@ -97,6 +98,27 @@ asked. It reads, outermost exception first:
 A host of the app's own site (its project's origins) or of its own network (`localhost`, `.internal`, a private
 address) is never another service, and an IP address is never kept. Grouping does not change: whose side it failed on
 is the event's and its issue's, not the fingerprint's.
+
+## Exact counts
+
+`POST /v1/counts`, with the server secret, `{"id", "environment", "counts": [...]}`, gzip when it says so
+(`v1/counts.schema.json`). mybeast/errors-laravel sums them in the process and sends a minute of a server a batch,
+from its minutely flush.
+
+- An entry is a minute (UTC), a release, a kind (`request`, `job`), a name and a status, and how many. A request's
+  name is its route's pattern as the SDK says a request elsewhere - `"POST /orders"`, `"GET /posts/{post}"`, a Livewire
+  call `"LIVEWIRE admin.orders-table"` -, never a path with its ids; `null` for the requests no route answered, in one
+  bucket, with no path. A job's name is its class. A request's status is each 4xx by itself and `1xx`, `2xx`, `3xx`,
+  `5xx` as classes; a job's attempt is `processed` or `failed`.
+- Kept by environment, release, name, status and hour, as long as the project keeps events. Never counted against the
+  month, and not a sign of life: only `/v1/errors` and `/v1/checkins` are.
+- A batch's `id` taken before: every entry is a duplicate. The SDK makes it from the minute and what it holds, so a
+  minute sent twice counts once.
+- A project holds so many names and statuses (`errors.counts.max_keys`, 2,000 a project): an entry for one more is
+  refused as `no-room`, the rest are kept. Older than 7 days, or than the project keeps events: `too-old`. Ahead of
+  the service's clock: placed at now.
+- Answered 202 `{"accepted", "duplicates", "refused": [{"name", "reason"}]}`; a refused entry never fits and is not
+  sent again.
 
 ## The host's server API
 
