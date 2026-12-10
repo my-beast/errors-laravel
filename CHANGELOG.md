@@ -40,6 +40,11 @@ client, Guzzle, Stripe's, OpenAI's and Anthropic's SDKs, a Symfony HTTP client r
 alone and its status (`call: {host, status}` on the exception), never its path, query, headers or body, and never an
 IP address. Grouping does not change.
 
+**Which server.** Every error, the check-in and the scheduler's report name the server, pod or container they came
+from: `MYBEAST_ERRORS_SERVER` (`worker-3`), else the host name; `false` sends none. A person's own computer - the
+`local` or `development` environment, macOS, Windows - sends none by itself: its host name is often its owner's.
+Until now only the scheduler's report named the host, always. README: "Which server".
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

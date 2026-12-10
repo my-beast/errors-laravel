@@ -26,7 +26,7 @@
                 "null"
             ],
             "maxLength": 64,
-            "description": "Which server's scheduler says so (its host name): shown beside a task, never used to tell tasks apart."
+            "description": "Which server's scheduler says so, by the name its errors carry (error-event.schema.json's `server`: MYBEAST_ERRORS_SERVER, else its host name): shown beside a task, never used to tell tasks apart."
         },
         "schedule": {
             "type": [

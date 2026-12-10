@@ -31,6 +31,8 @@ final readonly class TaskFlusher
         private ?string $timezone,
         /** The app's own word for where it runs (APP_ENV): a schedule line may be for some of them only. */
         private string $appEnvironment,
+        /** Which server's scheduler this is, by the name its errors carry (Capture\Server), or null for none. */
+        private ?string $server,
     ) {}
 
     /** How many runs wait in the spool. */
@@ -51,7 +53,7 @@ final readonly class TaskFlusher
 
         $client = $this->client;
         $list = $schedule === null ? null : $this->changed($schedule);
-        $head = array_filter(['environment' => $this->environment, 'release' => $this->release, 'host' => mb_substr((string) gethostname(), 0, 64) ?: null], fn (mixed $value): bool => $value !== null);
+        $head = array_filter(['environment' => $this->environment, 'release' => $this->release, 'host' => $this->server], fn (mixed $value): bool => $value !== null);
         $told = false;
 
         $sent = $this->spool->drain(function (array $runs) use ($client, $timeout, $head, $list, &$told): bool {

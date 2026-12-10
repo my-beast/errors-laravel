@@ -156,6 +156,7 @@ final class ErrorsServiceProvider extends ServiceProvider
             $app->basePath(),
             $zone(),
             (string) $app->environment(),
+            Capture\Server::name($config(), $app->make(Errors::class)->environment()),
         ));
 
         // Performance samples wait in a spool of their own: errors never queue behind them.
