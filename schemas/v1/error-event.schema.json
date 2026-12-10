@@ -46,6 +46,14 @@
                                 }
                             }
                         }
+                    },
+                    "call": {
+                        "type": ["object", "null"],
+                        "description": "The outgoing call this exception carries, as the SDK read it off its own request and response: the host alone - never the path, the query, a port or an IP address - and the status it got. What tells another service's failure (a timeout, a failed connection, a 5xx, a 429) from the app's own; a 4xx stays the app's.",
+                        "properties": {
+                            "host": { "type": "string", "maxLength": 253 },
+                            "status": { "type": "integer", "minimum": 100, "maximum": 599 }
+                        }
                     }
                 }
             }

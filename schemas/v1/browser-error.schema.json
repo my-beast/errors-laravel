@@ -32,7 +32,7 @@
         "breadcrumbs": {
             "type": ["array", "null"],
             "maxItems": 30,
-            "description": "What happened before it, oldest first. Categories the service draws: `ui` (a press: the control's masked label), `navigation` (a page change: the path), `http` (a call the page made: `message` its path with no query, `data` {method, status, ms} - status 0 when it never answered), `console` (what the page wrote to console.error or console.warn, cut to 300 characters), `note` (the page's own).",
+            "description": "What happened before it, oldest first. Categories the service draws: `ui` (a press: the control's masked label), `navigation` (a page change: the path), `http` (a call the page made: `message` its path with no query, `data` {method, status, ms} - status 0 when it never answered - and, for another origin's, {host}: its host alone, what tells another service's failure from the page's own), `console` (what the page wrote to console.error or console.warn, cut to 300 characters), `note` (the page's own).",
             "items": {
                 "type": "object",
                 "properties": {

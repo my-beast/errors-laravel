@@ -35,6 +35,11 @@ before that door answers 404: the notes are then dropped. `MYBEAST_ERRORS_JOBS=f
   code, `@mybeast/errors`' `reloadOldPages`) and passes on its `by`, `file` and `reloaded`, checked as the service
   checks them. Another field inside it is no refusal, as at the service, and isn't passed on.
 
+**Another service's failure, told from your app's own.** An exception that carries the call it made - Laravel's HTTP
+client, Guzzle, Stripe's, OpenAI's and Anthropic's SDKs, a Symfony HTTP client response - now sends that call's host
+alone and its status (`call: {host, status}` on the exception), never its path, query, headers or body, and never an
+IP address. Grouping does not change.
+
 ## 0.2.0 - 2026-12-02
 
 **What leaves the server, and receiving.** Nothing of this changes until one of its lines is written.

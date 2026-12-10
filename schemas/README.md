@@ -71,6 +71,23 @@ A host may receive its pages' errors at its own address, write them down there f
   host hears `monthly-limit`, which a page never does.
 - A batch of these is not a sign of life of the server: only `/v1/errors` and `/v1/checkins` are.
 
+## Another service's failure
+
+Errors tells another service's failure from the app's own: a timeout, a failed connection, a 5xx or a 429 from a
+service the app calls is that service's side; a 4xx stays the app's - it is the service's answer to what the app
+asked. It reads, outermost exception first:
+
+- the exception's class - Laravel's `ConnectionException`, Guzzle's, Symfony's, those of Stripe's, AWS's, OpenAI's,
+  Anthropic's and Resend's SDKs - and, in a vendor's namespace, whose it is;
+- the host its message names, never the path or the query;
+- its `call` (`{host, status}`), which mybeast/errors-laravel reads off the exception's own request and response;
+- the last outgoing step before it: a server's `call` step (`METHOD host/path`, `data.status`), a page's or a Node
+  process's `http` step - with `data.host` for another origin's, which @mybeast/errors sends.
+
+A host of the app's own site (its project's origins) or of its own network (`localhost`, `.internal`, a private
+address) is never another service, and an IP address is never kept. Grouping does not change: whose side it failed on
+is the event's and its issue's, not the fingerprint's.
+
 ## The host's server API
 
 With the server secret (`Authorization: Bearer sk_….…`). An id is 1-64 of `A-Z a-z 0-9 . _ : -` (any other: 404, and the

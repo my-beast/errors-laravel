@@ -28,17 +28,24 @@ final class StackTraceBuilder
         private readonly int $contextLines = 5,
     ) {}
 
-    /** @return list<array{class: string, message: string, frames: list<array<string, mixed>>}> */
+    /** @return list<array{class: string, message: string, frames: list<array<string, mixed>>, call?: array{host?: string, status?: int}}> */
     public function exceptions(Throwable $e): array
     {
         $chain = [];
 
         for ($current = $e, $i = 0; $current !== null && $i < self::MAX_CHAIN; $current = $current->getPrevious(), $i++) {
-            $chain[] = [
+            $entry = [
                 'class' => $current::class,
                 'message' => self::message($current),
                 'frames' => $this->frames($current),
             ];
+
+            // The outgoing call it carries - the host alone and the status: another service's failure is told by it.
+            if (($call = OutgoingCall::of($current)) !== null) {
+                $entry['call'] = $call;
+            }
+
+            $chain[] = $entry;
         }
 
         return $chain;
